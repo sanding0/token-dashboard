@@ -1,6 +1,6 @@
 # Token Dashboard
 
-Multi-chain ERC20 dashboard built with **Next.js**, **wagmi v3**, and **viem**. Manage token contracts in localStorage, view balances, and mint as Ownable owner.
+Multi-chain ERC20 dashboard built with **Next.js**, **wagmi v3**, and **viem**. Manage token contracts in localStorage, view balances, mint/transfer, and browse recent Transfer activity.
 
 ## Features
 
@@ -8,8 +8,12 @@ Multi-chain ERC20 dashboard built with **Next.js**, **wagmi v3**, and **viem**. 
 - Chain switch UX
 - Managed tokens persisted in `localStorage` (type: ERC20 or Ownable + Mint)
 - Dashboard balances (native + ERC20)
-- Mint flow for Ownable + Mint tokens (wrong-network CTA + tx explorer link)
-- Foundry contract + ABI sync scripts
+- Mint / Transfer flows (wrong-network CTA + tx explorer link)
+- **Activity**: Transfer events for managed tokens on the **connected chain**
+  - First load scans a short lookback window via `eth_getLogs`
+  - Later loads only fetch new blocks; results cached in `localStorage` to cut RPC usage
+- Sepolia JSON-RPC proxy at `/api/rpc/sepolia` (keeps Alchemy/Infura keys server-side)
+- Foundry contract + ABI sync / deploy scripts
 
 ## Setup
 
@@ -49,7 +53,8 @@ pnpm dev
 1. Connect MetaMask to Anvil (`http://127.0.0.1:8545`, chain id `31337`)
 2. **Settings** → add token (label + chain + address + type **Ownable + Mint**)
 3. **Dashboard** → check balance
-4. **Mint** → select token → switch chain if needed → mint as owner
+4. **Mint** / **Transfer** → select token → switch chain if needed
+5. **Activity** → recent Transfer events for managed tokens on the connected chain
 
 ## Deploy to Sepolia
 
@@ -72,7 +77,7 @@ pnpm deploy:anvil    # local Anvil (optional keys; defaults work)
 pnpm deploy:sepolia  # reads SEPOLIA_RPC_URL from .env.local + key from contracts/.env
 ```
 
-Deployer must have Sepolia ETH. After deploy, add the printed address in **Settings** (Sepolia · Ownable + Mint).
+Deployer must have Sepolia ETH. After deploy, add the printed address in **Settings** (Sepolia · Ownable + Mint), then use **Activity** on Sepolia to see mint/transfer events.
 
 ## Scripts
 
