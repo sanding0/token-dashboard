@@ -9,6 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { Skeleton } from "@/components/ui/skeleton"
 import { useManagedTokens } from "@/hooks/use-managed-tokens"
 import {
   ACTIVITY_LOOKBACK_BLOCKS,
@@ -16,6 +17,7 @@ import {
   type TokenActivity,
 } from "@/hooks/use-token-activity"
 import { getExplorerTxUrl, shortenAddress, shortenHash } from "@/lib/explorer"
+import { AppChainId } from "@/lib/wagmi-config"
 import Link from "next/link"
 import { useChains, useConnection } from "wagmi"
 
@@ -23,16 +25,39 @@ function otherParty(activity: TokenActivity) {
   return activity.kind === "send" ? activity.to : activity.from
 }
 
+function ActivitySkeleton() {
+  return (
+    <div className="flex flex-col gap-3">
+      {Array.from({ length: 4 }).map((_, i) => (
+        <div key={i} className="space-y-2 border-b border-border pb-3 last:border-b-0">
+          <Skeleton className="h-4 w-32" />
+          <Skeleton className="h-5 w-40" />
+          <Skeleton className="h-3 w-56" />
+        </div>
+      ))}
+    </div>
+  )
+}
+
 export default function ActivityPage() {
-  const { address, isConnected } = useConnection()
+  const { address, isConnected, chainId } = useConnection()
   const chains = useChains()
+  const chain = chains.find((c) => c.id === chainId)
   const { tokens, hydrated } = useManagedTokens()
-  const { activities, sepoliaTokens, isLoading, isError, error, refetch } =
-    useTokenActivity({
-      wallet: address,
-      tokens,
-      enabled: hydrated && isConnected,
-    })
+  const {
+    activities,
+    currentChainTokens,
+    isLoading,
+    isFetching,
+    isError,
+    error,
+    refetch,
+  } = useTokenActivity({
+    wallet: address,
+    tokens,
+    chainId: chainId as AppChainId | undefined,
+    enabled: hydrated && isConnected,
+  })
 
   if (!hydrated) {
     return <p className="text-sm text-muted-foreground">Loading…</p>
@@ -45,7 +70,7 @@ export default function ActivityPage() {
           <CardHeader>
             <CardTitle>Wallet not connected</CardTitle>
             <CardDescription>
-              Connect a wallet to see Sepolia token activity.
+              Connect a wallet to see token activity.
             </CardDescription>
           </CardHeader>
         </Card>
@@ -53,14 +78,14 @@ export default function ActivityPage() {
     )
   }
 
-  if (sepoliaTokens.length === 0) {
+  if (currentChainTokens.length === 0) {
     return (
       <PageShell>
         <Card>
           <CardHeader>
-            <CardTitle>No Sepolia tokens</CardTitle>
+            <CardTitle>No tokens on this chain</CardTitle>
             <CardDescription>
-              Add a Sepolia token in Settings first.
+              Add a token for {chain?.name ?? "this network"} in Settings first.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -77,16 +102,16 @@ export default function ActivityPage() {
     <PageShell>
       <PageHeader
         title="Activity"
-        description={`Sepolia Transfer events for your managed tokens (deploy block or last ~${ACTIVITY_LOOKBACK_BLOCKS.toLocaleString()} blocks).`}
+        description={`Transfer events for managed tokens on the connected chain. First load scans ~${ACTIVITY_LOOKBACK_BLOCKS.toLocaleString()} blocks; later loads only fetch new blocks (cached in localStorage).`}
         action={
           <Button
             type="button"
             variant="outline"
             size="sm"
             onClick={() => void refetch()}
-            disabled={isLoading}
+            disabled={isFetching}
           >
-            Refresh
+            {isFetching ? "Refreshing…" : "Refresh"}
           </Button>
         }
       />
@@ -95,13 +120,14 @@ export default function ActivityPage() {
         <CardHeader>
           <CardTitle>Recent transfers</CardTitle>
           <CardDescription>
-            {sepoliaTokens.length} token
-            {sepoliaTokens.length === 1 ? "" : "s"} on Sepolia
+            {currentChainTokens.length} token
+            {currentChainTokens.length === 1 ? "" : "s"} on{" "}
+            {chain?.name ?? `chain ${chainId}`}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {isLoading ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
+            <ActivitySkeleton />
           ) : isError ? (
             <div className="space-y-2">
               <p className="text-sm text-destructive">

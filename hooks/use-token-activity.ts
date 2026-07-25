@@ -2,17 +2,17 @@
 
 import { useQuery } from "@tanstack/react-query"
 import type { ManagedToken } from "@/hooks/use-managed-tokens"
+import { AppChainId, getChainClient } from "@/lib/wagmi-config"
 import {
+  type Client,
   erc20Abi,
   formatUnits,
   parseAbiItem,
   zeroAddress,
   type Address,
   type Hash,
-  type PublicClient,
 } from "viem"
-import { sepolia } from "viem/chains"
-import { usePublicClient } from "wagmi"
+import { getBlockNumber, getLogs, readContract } from "viem/actions"
 
 export type ActivityKind = "mint" | "receive" | "send"
 
@@ -29,36 +29,64 @@ export type TokenActivity = {
   chainId: number
 }
 
+type StoredActivity = Omit<TokenActivity, "blockNumber"> & {
+  blockNumber: string
+}
+
+type ActivityCache = {
+  scannedToBlock: string
+  activities: StoredActivity[]
+}
+
 const TRANSFER_EVENT = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 )
 
-/** When deploy block is unknown, only scan this many recent blocks. */
-export const ACTIVITY_LOOKBACK_BLOCKS = BigInt(3_000)
-const LOG_CHUNK_SIZE = BigInt(2_000)
+/** First load only: how far back to scan when there is no cache. */
+export const ACTIVITY_LOOKBACK_BLOCKS = BigInt(100)
+/** Alchemy Free: max 10-block eth_getLogs range. */
+const LOG_CHUNK_SIZE = BigInt(10)
+const MAX_CACHED_ACTIVITIES = 200
+const CACHE_PREFIX = "token-dashboard:activity:"
 
-function resolveFromBlock(latest: bigint, tokens: ManagedToken[]) {
-  const fallback =
-    latest > ACTIVITY_LOOKBACK_BLOCKS
-      ? latest - ACTIVITY_LOOKBACK_BLOCKS
-      : BigInt(0)
+function cacheKey(chainId: number, wallet: Address, tokenKey: string) {
+  return `${CACHE_PREFIX}${chainId}:${wallet.toLowerCase()}:${tokenKey}`
+}
 
-  let fromBlock: bigint | null = null
-  for (const token of tokens) {
-    let start = fallback
-    const raw = token.deployedAtBlock?.trim()
-    if (raw) {
-      try {
-        start = BigInt(raw)
-      } catch {
-        start = fallback
-      }
-    }
-    if (fromBlock === null || start < fromBlock) fromBlock = start
+function toStored(activity: TokenActivity): StoredActivity {
+  return { ...activity, blockNumber: activity.blockNumber.toString() }
+}
+
+function fromStored(activity: StoredActivity): TokenActivity {
+  return { ...activity, blockNumber: BigInt(activity.blockNumber) }
+}
+
+function readCache(key: string): ActivityCache | null {
+  if (typeof window === "undefined") return null
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as ActivityCache
+    if (!parsed?.scannedToBlock || !Array.isArray(parsed.activities)) return null
+    return parsed
+  } catch {
+    return null
   }
+}
 
-  if (fromBlock === null || fromBlock > latest) return fallback
-  return fromBlock < BigInt(0) ? BigInt(0) : fromBlock
+function writeCache(key: string, cache: ActivityCache) {
+  if (typeof window === "undefined") return
+  try {
+    window.localStorage.setItem(key, JSON.stringify(cache))
+  } catch {
+    // quota
+  }
+}
+
+function lookbackFromBlock(latest: bigint) {
+  return latest > ACTIVITY_LOOKBACK_BLOCKS
+    ? latest - ACTIVITY_LOOKBACK_BLOCKS
+    : BigInt(0)
 }
 
 function classify(
@@ -73,8 +101,15 @@ function classify(
   return null
 }
 
+function sortActivities(activities: TokenActivity[]) {
+  return [...activities].sort((a, b) => {
+    if (a.blockNumber === b.blockNumber) return b.id.localeCompare(a.id)
+    return a.blockNumber > b.blockNumber ? -1 : 1
+  })
+}
+
 async function getTransferLogs(
-  client: PublicClient,
+  client: Client,
   params: {
     addresses: Address[]
     wallet: Address
@@ -83,8 +118,9 @@ async function getTransferLogs(
   },
 ) {
   const { addresses, wallet, fromBlock, toBlock } = params
-  const logs = []
+  if (fromBlock > toBlock) return []
 
+  const logs = []
   for (let start = fromBlock; start <= toBlock; start += LOG_CHUNK_SIZE) {
     const end =
       start + LOG_CHUNK_SIZE - BigInt(1) > toBlock
@@ -92,14 +128,14 @@ async function getTransferLogs(
         : start + LOG_CHUNK_SIZE - BigInt(1)
 
     const [sent, received] = await Promise.all([
-      client.getLogs({
+      getLogs(client, {
         address: addresses,
         event: TRANSFER_EVENT,
         args: { from: wallet },
         fromBlock: start,
         toBlock: end,
       }),
-      client.getLogs({
+      getLogs(client, {
         address: addresses,
         event: TRANSFER_EVENT,
         args: { to: wallet },
@@ -113,27 +149,15 @@ async function getTransferLogs(
   return logs
 }
 
-async function fetchTokenActivity(
-  client: PublicClient,
+async function logsToActivities(
+  client: Client,
   wallet: Address,
   tokens: ManagedToken[],
+  logs: Awaited<ReturnType<typeof getTransferLogs>>,
 ): Promise<TokenActivity[]> {
-  if (tokens.length === 0) return []
-
-  const latest = await client.getBlockNumber()
-  const fromBlock = resolveFromBlock(latest, tokens)
-  const addresses = tokens.map((t) => t.address)
   const tokenByAddress = new Map(
     tokens.map((t) => [t.address.toLowerCase(), t] as const),
   )
-
-  const logs = await getTransferLogs(client, {
-    addresses,
-    wallet,
-    fromBlock,
-    toBlock: latest,
-  })
-
   const seen = new Set<string>()
   const metaCache = new Map<string, { decimals: number; symbol: string }>()
   const activities: TokenActivity[] = []
@@ -167,12 +191,12 @@ async function fetchTokenActivity(
     let meta = metaCache.get(token.address.toLowerCase())
     if (!meta) {
       const [decimals, symbol] = await Promise.all([
-        client.readContract({
+        readContract(client, {
           address: token.address,
           abi: erc20Abi,
           functionName: "decimals",
         }),
-        client.readContract({
+        readContract(client, {
           address: token.address,
           abi: erc20Abi,
           functionName: "symbol",
@@ -196,44 +220,111 @@ async function fetchTokenActivity(
     })
   }
 
-  activities.sort((a, b) => {
-    if (a.blockNumber === b.blockNumber) return b.id.localeCompare(a.id)
-    return a.blockNumber > b.blockNumber ? -1 : 1
+  return activities
+}
+
+async function fetchTokenActivity(
+  client: Client,
+  wallet: Address,
+  tokens: ManagedToken[],
+  chainId: number,
+  tokenKey: string,
+): Promise<TokenActivity[]> {
+  if (tokens.length === 0) return []
+
+  const key = cacheKey(chainId, wallet, tokenKey)
+  const cached = readCache(key)
+  const cachedActivities = cached?.activities.map(fromStored) ?? []
+
+  const latest = await getBlockNumber(client)
+  const scannedTo = cached ? BigInt(cached.scannedToBlock) : null
+
+  // Nothing new on chain
+  if (scannedTo !== null && scannedTo >= latest) {
+    return sortActivities(cachedActivities)
+  }
+
+  // Small gap → incremental from cache. Large gap → rescan lookback only (skip catch-up; may miss middle blocks).
+  const gapIsSmall = scannedTo != null && latest - scannedTo < ACTIVITY_LOOKBACK_BLOCKS
+  const fromBlock = gapIsSmall ? scannedTo + BigInt(1) : lookbackFromBlock(latest)
+
+  const addresses = tokens.map((t) => t.address)
+  const logs = await getTransferLogs(client, {
+    addresses,
+    wallet,
+    fromBlock,
+    toBlock: latest,
+  })
+  const fresh = await logsToActivities(client, wallet, tokens, logs)
+
+  const byId = new Map<string, TokenActivity>()
+  for (const item of [...cachedActivities, ...fresh]) {
+    byId.set(item.id, item)
+  }
+
+  const merged = sortActivities([...byId.values()]).slice(0, MAX_CACHED_ACTIVITIES)
+
+  writeCache(key, {
+    scannedToBlock: latest.toString(),
+    activities: merged.map(toStored),
   })
 
-  return activities
+  return merged
 }
 
 export function useTokenActivity({
   wallet,
   tokens,
+  chainId,
   enabled = true,
 }: {
   wallet?: Address
   tokens: ManagedToken[]
+  chainId?: AppChainId
   enabled?: boolean
 }) {
-  const sepoliaTokens = tokens.filter((t) => t.chainId === sepolia.id)
-  const client = usePublicClient({ chainId: sepolia.id })
-
-  const tokenKey = sepoliaTokens
+  const existingTokens = tokens.filter((t) => t.chainId === chainId)
+  const tokenKey = existingTokens
     .map((t) => t.address.toLowerCase())
     .sort()
     .join(",")
 
+  const storageKey =
+    wallet && chainId && tokenKey
+      ? cacheKey(chainId, wallet, tokenKey)
+      : null
+
+  const cachedActivities =
+    storageKey != null
+      ? (readCache(storageKey)?.activities.map(fromStored) ?? undefined)
+      : undefined
+
   const query = useQuery({
-    queryKey: ["token-activity", wallet?.toLowerCase(), tokenKey],
-    enabled: Boolean(enabled && wallet && client && sepoliaTokens.length > 0),
+    queryKey: ["token-activity", chainId, wallet?.toLowerCase(), tokenKey],
+    enabled: Boolean(enabled && wallet && chainId && existingTokens.length > 0),
+    initialData: cachedActivities,
+    initialDataUpdatedAt: 0,
+    staleTime: 30_000,
     queryFn: () => {
-      if (!client || !wallet) return [] as TokenActivity[]
-      return fetchTokenActivity(client, wallet, sepoliaTokens)
+      if (!chainId || !wallet) return [] as TokenActivity[]
+      const client = getChainClient(chainId)
+      return fetchTokenActivity(
+        client,
+        wallet,
+        existingTokens,
+        chainId,
+        tokenKey,
+      )
     },
   })
 
+  const activities = query.data ?? []
+
   return {
-    activities: query.data ?? [],
-    sepoliaTokens,
-    isLoading: query.isLoading,
+    activities,
+    currentChainTokens: existingTokens,
+    isLoading: query.isLoading && activities.length === 0,
+    isFetching: query.isFetching,
     isError: query.isError,
     error: query.error,
     refetch: query.refetch,
