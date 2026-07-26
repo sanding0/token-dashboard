@@ -7,7 +7,7 @@ Multi-chain ERC20 dashboard built with **Next.js**, **wagmi v3**, and **viem**. 
 - Wallet connect (injected / MetaMask + optional WalletConnect)
 - Chain switch UX
 - Managed tokens persisted in `localStorage` (type: ERC20 or Ownable + Mint)
-- Dashboard balances (native + ERC20)
+- Dashboard balances grouped by chain (native + managed ERC20 across chains)
 - Mint / Transfer flows (wrong-network CTA + tx explorer link)
 - **Activity**: Transfer events for managed tokens on the **connected chain**
   - First load scans a short lookback window via `eth_getLogs`

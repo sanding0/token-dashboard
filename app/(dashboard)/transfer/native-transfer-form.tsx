@@ -72,7 +72,7 @@ export default function NativeTransferForm({
         chainId,
         account: walletAddress,
         to: estimateTo,
-        // value 0 keeps estimate from failing when balance is tight; simple transfers are ~21k gas
+        // value 0 keeps estimate from failing when balance is tight
         value: BigInt(0),
         query: { enabled: Boolean(walletAddress) && !wrongChain },
     })
@@ -82,19 +82,19 @@ export default function NativeTransferForm({
         query: { enabled: !wrongChain },
     })
 
-    const { mutate: sendTransaction, data: hash, isPending, reset } = useSendTransaction()
+    const { mutate: sendTransaction, data: transactionHash, isPending: isTransactionPending, reset: resetTransaction } = useSendTransaction()
     const { mutateAsync: switchChain, isPending: isSwitching } = useSwitchChain()
 
     const { isLoading: isReceiptLoading, isSuccess: isReceiptSuccess } =
-        useWaitForTransactionReceipt({ hash })
+        useWaitForTransactionReceipt({ hash: transactionHash })
 
     useEffect(() => {
-        if (!isReceiptSuccess || !hash || toastedHash.current === hash) return
-        toastedHash.current = hash
+        if (!isReceiptSuccess || !transactionHash || toastedHash.current === transactionHash) return
+        toastedHash.current = transactionHash
         void refetchBalance()
-        const url = getExplorerTxUrl(chainId, hash, chains)
+        const url = getExplorerTxUrl(chainId, transactionHash, chains)
         toast.success("Transfer confirmed", {
-            description: url ? shortenHash(hash) : "Transaction mined",
+            description: url ? shortenHash(transactionHash) : "Transaction mined",
             action: url
                 ? {
                     label: "View",
@@ -102,7 +102,7 @@ export default function NativeTransferForm({
                 }
                 : undefined,
         })
-    }, [isReceiptSuccess, hash, chainId, chains, refetchBalance])
+    }, [isReceiptSuccess, transactionHash, chainId, chains, refetchBalance])
 
     const handleSwitchChain = async () => {
         try {
@@ -215,9 +215,9 @@ export default function NativeTransferForm({
         )
     }
 
-    const explorerUrl = hash ? getExplorerTxUrl(chainId, hash, chains) : null
+    const explorerUrl = transactionHash ? getExplorerTxUrl(chainId, transactionHash, chains) : null
     const transferDisabled =
-        wrongChain || isPending || isReceiptLoading || isBalanceLoading
+        wrongChain || isTransactionPending || isReceiptLoading || isBalanceLoading
 
     return (
         <Card>
@@ -303,7 +303,7 @@ export default function NativeTransferForm({
                         onClick={handleTransfer}
                         disabled={transferDisabled}
                     >
-                        {isPending
+                        {isTransactionPending
                             ? "Signing…"
                             : isReceiptLoading
                                 ? "Confirming…"
@@ -311,13 +311,13 @@ export default function NativeTransferForm({
                                     ? "Wrong network"
                                     : "Transfer"}
                     </Button>
-                    {hash && (
+                    {transactionHash && (
                         <Button
                             type="button"
                             variant="outline"
                             className="w-full sm:w-auto"
                             onClick={() => {
-                                reset()
+                                resetTransaction()
                                 toastedHash.current = null
                                 setAmount("")
                             }}
@@ -327,10 +327,10 @@ export default function NativeTransferForm({
                     )}
                 </div>
 
-                {hash && (
+                {transactionHash && (
                     <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                         <span>Tx:</span>
-                        <span className="font-mono text-xs">{shortenHash(hash)}</span>
+                        <span className="font-mono text-xs">{shortenHash(transactionHash)}</span>
                         {explorerUrl && (
                             <a
                                 href={explorerUrl}

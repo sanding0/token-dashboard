@@ -11,25 +11,151 @@ import {
     CardHeader,
     CardTitle,
 } from "@/components/ui/card"
-import { useManagedTokens } from "@/hooks/use-managed-tokens"
-import { formatUnits } from "viem"
+import { useManagedTokens, type ManagedToken } from "@/hooks/use-managed-tokens"
 import Link from "next/link"
-import { useBalance, useChainId, useChains, useConnection } from "wagmi"
+import { useMemo } from "react"
+import { formatUnits, type Address } from "viem"
+import { useBalance, useChains, useConnection } from "wagmi"
 
-export default function DashboardPage() {
-    const { address, isConnected } = useConnection()
-    const chainId = useChainId()
+function NativeBalance({
+    chainId,
+    address,
+}: {
+    chainId: number
+    address?: Address
+}) {
     const chains = useChains()
     const chain = chains.find((c) => c.id === chainId)
-    const nativeSymbol = chain?.nativeCurrency.symbol ?? "ETH"
+    const symbol = chain?.nativeCurrency.symbol ?? "ETH"
 
-    const { data: nativeBalance, isLoading: isNativeLoading } = useBalance({
+    const { data, isLoading, isError, refetch } = useBalance({
         address,
         chainId,
         query: { enabled: Boolean(address) },
     })
 
+    if (!address) {
+        return <p className="text-sm text-muted-foreground">Connect wallet</p>
+    }
+
+    if (isLoading) {
+        return <p className="text-sm text-muted-foreground">Loading…</p>
+    }
+
+    if (isError) {
+        return (
+            <p className="text-sm text-destructive">
+                Failed to load{" "}
+                <button
+                    type="button"
+                    className="underline underline-offset-2"
+                    onClick={() => void refetch()}
+                >
+                    Retry
+                </button>
+            </p>
+        )
+    }
+
+    const formatted = data
+        ? formatUnits(data.value, data.decimals)
+        : "0"
+
+    return (
+        <p className="font-medium tabular-nums">
+            {formatted} {symbol}
+        </p>
+    )
+}
+
+function ChainSection({
+    chainId,
+    address,
+    tokens,
+    isConnectedChain,
+}: {
+    chainId: number
+    address?: Address
+    tokens: ManagedToken[]
+    isConnectedChain: boolean
+}) {
+    const chains = useChains()
+    const chain = chains.find((c) => c.id === chainId)
+
+    return (
+        <Card>
+            <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                    <ChainIcon chainId={chainId} className="size-5" />
+                    {chain?.name ?? `Chain ${chainId}`}
+                    {isConnectedChain ? (
+                        <span className="text-xs font-normal text-muted-foreground">
+                            connected
+                        </span>
+                    ) : null}
+                </CardTitle>
+                <CardDescription>Chain id {chainId}</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+                <div className="min-w-0 space-y-1">
+                    <p className="text-sm text-muted-foreground">Native</p>
+                    <NativeBalance chainId={chainId} address={address} />
+                </div>
+
+                {tokens.length > 0 ? (
+                    <ul className="flex flex-col gap-3 border-t border-border pt-4">
+                        {tokens.map((token) => (
+                            <li key={token.id} className="min-w-0 space-y-1">
+                                <p className="font-medium">{token.label}</p>
+                                <TokenBalance
+                                    contractAddress={token.address}
+                                    accountAddress={address}
+                                    chainId={token.chainId}
+                                />
+                                <p className="truncate font-mono text-xs text-muted-foreground">
+                                    {token.address}
+                                </p>
+                            </li>
+                        ))}
+                    </ul>
+                ) : (
+                    <p className="border-t border-border pt-4 text-sm text-muted-foreground">
+                        No managed tokens on this chain.
+                    </p>
+                )}
+            </CardContent>
+        </Card>
+    )
+}
+
+export default function DashboardPage() {
+    const { address, isConnected, chainId: connectedChainId } = useConnection()
     const { tokens, hydrated } = useManagedTokens()
+
+    const chainIds = useMemo(() => {
+        const ids = new Set<number>()
+        if (isConnected && connectedChainId != null) {
+            ids.add(connectedChainId)
+        }
+        for (const token of tokens) {
+            ids.add(token.chainId)
+        }
+        return [...ids].sort((a, b) => {
+            if (a === connectedChainId) return -1
+            if (b === connectedChainId) return 1
+            return a - b
+        })
+    }, [tokens, connectedChainId, isConnected])
+
+    const tokensByChain = useMemo(() => {
+        const map = new Map<number, ManagedToken[]>()
+        for (const token of tokens) {
+            const list = map.get(token.chainId) ?? []
+            list.push(token)
+            map.set(token.chainId, list)
+        }
+        return map
+    }, [tokens])
 
     if (!hydrated) {
         return <p className="text-sm text-muted-foreground">Loading…</p>
@@ -39,7 +165,17 @@ export default function DashboardPage() {
         <PageShell>
             <PageHeader
                 title="Assets Overview"
-                description="Native balance on the connected chain, plus tokens you manage in Settings."
+                description="Balances grouped by chain: native currency plus your managed tokens."
+                action={
+                    <Button
+                        variant="outline"
+                        size="sm"
+                        nativeButton={false}
+                        render={<Link href="/settings" />}
+                    >
+                        Manage tokens
+                    </Button>
+                }
             />
 
             {!isConnected || !address ? (
@@ -47,80 +183,40 @@ export default function DashboardPage() {
                     <CardHeader>
                         <CardTitle>Wallet not connected</CardTitle>
                         <CardDescription>
-                            Connect a wallet to see balances.
+                            Connect a wallet to load balances across chains.
                         </CardDescription>
                     </CardHeader>
                 </Card>
-            ) : (
-                <Card>
-                    <CardContent>
-                        <div className="flex items-center gap-2">
-                            <ChainIcon chainId={chainId} className="size-8 shrink-0" />
+            ) : null}
 
-                            <div className="min-w-0 flex flex-col gap-1">
-                                <p className="font-medium">{nativeSymbol}</p>
-                                <p className="text-sm text-muted-foreground">
-                                    {chain?.name ?? `Chain ${chainId}`}
-                                </p>
-                                <p className="font-medium tabular-nums">
-                                    {isNativeLoading
-                                        ? "Loading…"
-                                        : nativeBalance
-                                            ? `${formatUnits(nativeBalance.value, nativeBalance.decimals)} ${nativeSymbol}`
-                                            : `0 ${nativeSymbol}`}
-                                </p>
-                                <p className="truncate font-mono text-xs text-muted-foreground">{address}</p>
-                            </div>
-                        </div>
-                    </CardContent>
-                </Card>
-            )}
 
-            <div className="flex items-center justify-between gap-2">
-                <h2 className="text-base font-medium">Managed tokens</h2>
-                <Button variant="outline" size="sm" nativeButton={false} render={<Link href="/settings" />}>
-                    Manage
-                </Button>
-            </div>
-
-            {tokens.length === 0 ? (
+            {chainIds.length === 0 ? (
                 <Card>
                     <CardHeader>
-                        <CardTitle>No tokens yet</CardTitle>
+                        <CardTitle>No chains yet</CardTitle>
                         <CardDescription>
-                            Add a contract address in Settings to track balances here.
+                            Connect a wallet or add a token in Settings.
                         </CardDescription>
                     </CardHeader>
                     <CardContent>
-                        <Button nativeButton={false} render={<Link href="/settings" />}>Go to Settings</Button>
+                        <Button
+                            nativeButton={false}
+                            render={<Link href="/settings" />}
+                        >
+                            Go to Settings
+                        </Button>
                     </CardContent>
                 </Card>
             ) : (
-                tokens.map((token) => {
-                    const tokenChain = chains.find((c) => c.id === token.chainId)
-                    return (
-                        <Card key={token.id}>
-                            <CardContent>
-                                <div className="flex items-center gap-2">
-                                    <ChainIcon chainId={token.chainId} className="size-8 shrink-0" />
-
-                                    <div className="min-w-0 flex flex-col gap-1">
-                                        <p className="font-medium">{token.label}</p>
-                                        <p className="text-sm text-muted-foreground">
-                                            {tokenChain?.name ?? "Unknown"} · {token.chainId}
-                                        </p>
-                                        <TokenBalance
-                                            contractAddress={token.address}
-                                            accountAddress={address}
-                                            chainId={token.chainId}
-                                        />
-                                        <p className="truncate font-mono text-xs text-muted-foreground">{token.address}</p>
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    )
-                })
+                chainIds.map((id) => (
+                    <ChainSection
+                        key={id}
+                        chainId={id}
+                        address={address}
+                        tokens={tokensByChain.get(id) ?? []}
+                        isConnectedChain={id === connectedChainId}
+                    />
+                ))
             )}
         </PageShell>
     )
