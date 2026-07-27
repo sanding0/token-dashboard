@@ -1,6 +1,11 @@
 'use client'
 
 import ChainIcon from "@/components/common/chain-icon"
+import {
+    EmptyStateCard,
+    PageLoading,
+    SettingsLinkButton,
+} from "@/components/common/empty-state"
 import { PageHeader, PageShell } from "@/components/common/page-shell"
 import { Button } from "@/components/ui/button"
 import {
@@ -25,23 +30,28 @@ export default function MintPage() {
     const mintableTokens = tokens.filter((t) => tokenHasCapability(t.kind, "mint"))
 
     if (!hydrated) {
-        return <p className="text-sm text-muted-foreground">Loading…</p>
+        return <PageLoading />
     }
 
     if (mintableTokens.length === 0) {
         return (
             <PageShell>
-                <Card>
-                    <CardHeader>
-                        <CardTitle>No mintable tokens</CardTitle>
-                        <CardDescription>
-                            Add a token with type &quot;Ownable + Mint&quot; in Settings first.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Button nativeButton={false} render={<Link href="/settings" />}>Go to Settings</Button>
-                    </CardContent>
-                </Card>
+                <EmptyStateCard
+                    title="No mintable tokens"
+                    description='Add a token with type "Ownable + Mint" in Settings, or Analyze an address to detect owner/mint support.'
+                    action={
+                        <div className="flex flex-wrap gap-2">
+                            <SettingsLinkButton />
+                            <Button
+                                variant="outline"
+                                nativeButton={false}
+                                render={<Link href="/analyze" />}
+                            >
+                                Analyze
+                            </Button>
+                        </div>
+                    }
+                />
             </PageShell>
         )
     }
@@ -49,14 +59,10 @@ export default function MintPage() {
     if (!isConnected || !address || !chainId) {
         return (
             <PageShell>
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Wallet not connected</CardTitle>
-                        <CardDescription>
-                            Connect a wallet to mint tokens.
-                        </CardDescription>
-                    </CardHeader>
-                </Card>
+                <EmptyStateCard
+                    title="Wallet not connected"
+                    description="Connect a wallet to mint. You need to be the contract owner."
+                />
             </PageShell>
         )
     }

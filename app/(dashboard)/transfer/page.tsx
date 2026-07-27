@@ -1,6 +1,10 @@
 "use client"
 
 import ChainIcon from "@/components/common/chain-icon"
+import {
+    EmptyStateCard,
+    PageLoading,
+} from "@/components/common/empty-state"
 import { PageHeader, PageShell } from "@/components/common/page-shell"
 import { Button } from "@/components/ui/button"
 import {
@@ -44,20 +48,16 @@ export default function TransferPage() {
         : transferableTokens.find((t) => t.id === selectedId) ?? null
 
     if (!hydrated) {
-        return <p className="text-sm text-muted-foreground">Loading…</p>
+        return <PageLoading />
     }
 
     if (!isConnected || !address || !chainId) {
         return (
             <PageShell>
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Wallet not connected</CardTitle>
-                        <CardDescription>
-                            Connect a wallet to transfer native currency or tokens.
-                        </CardDescription>
-                    </CardHeader>
-                </Card>
+                <EmptyStateCard
+                    title="Wallet not connected"
+                    description="Connect a wallet to transfer native currency or tokens."
+                />
             </PageShell>
         )
     }

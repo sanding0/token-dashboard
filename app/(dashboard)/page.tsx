@@ -1,6 +1,11 @@
-'use client'
+"use client"
 
 import ChainIcon from "@/components/common/chain-icon"
+import {
+    EmptyStateCard,
+    PageLoading,
+    SettingsLinkButton,
+} from "@/components/common/empty-state"
 import { PageHeader, PageShell } from "@/components/common/page-shell"
 import TokenBalance from "@/components/common/token-balance"
 import { Button } from "@/components/ui/button"
@@ -45,7 +50,7 @@ function NativeBalance({
     if (isError) {
         return (
             <p className="text-sm text-destructive">
-                Failed to load{" "}
+                Failed to load balance.{" "}
                 <button
                     type="button"
                     className="underline underline-offset-2"
@@ -57,9 +62,7 @@ function NativeBalance({
         )
     }
 
-    const formatted = data
-        ? formatUnits(data.value, data.decimals)
-        : "0"
+    const formatted = data ? formatUnits(data.value, data.decimals) : "0"
 
     return (
         <p className="font-medium tabular-nums">
@@ -120,7 +123,11 @@ function ChainSection({
                     </ul>
                 ) : (
                     <p className="border-t border-border pt-4 text-sm text-muted-foreground">
-                        No managed tokens on this chain.
+                        No managed tokens on this chain.{" "}
+                        <Link href="/analyze" className="underline underline-offset-2">
+                            Analyze
+                        </Link>{" "}
+                        an address or add one in Settings.
                     </p>
                 )}
             </CardContent>
@@ -158,7 +165,7 @@ export default function DashboardPage() {
     }, [tokens])
 
     if (!hydrated) {
-        return <p className="text-sm text-muted-foreground">Loading…</p>
+        return <PageLoading />
     }
 
     return (
@@ -179,34 +186,38 @@ export default function DashboardPage() {
             />
 
             {!isConnected || !address ? (
-                <Card>
-                    <CardHeader>
-                        <CardTitle>Wallet not connected</CardTitle>
-                        <CardDescription>
-                            Connect a wallet to load balances across chains.
-                        </CardDescription>
-                    </CardHeader>
-                </Card>
+                <EmptyStateCard
+                    title="Wallet not connected"
+                    description="Connect a wallet to load balances across chains. You can still browse managed token labels after connecting."
+                    action={
+                        <Button
+                            variant="outline"
+                            nativeButton={false}
+                            render={<Link href="/analyze" />}
+                        >
+                            Analyze a contract
+                        </Button>
+                    }
+                />
             ) : null}
 
-
             {chainIds.length === 0 ? (
-                <Card>
-                    <CardHeader>
-                        <CardTitle>No chains yet</CardTitle>
-                        <CardDescription>
-                            Connect a wallet or add a token in Settings.
-                        </CardDescription>
-                    </CardHeader>
-                    <CardContent>
-                        <Button
-                            nativeButton={false}
-                            render={<Link href="/settings" />}
-                        >
-                            Go to Settings
-                        </Button>
-                    </CardContent>
-                </Card>
+                <EmptyStateCard
+                    title="No assets to show"
+                    description="Connect a wallet or add a token in Settings. Use Analyze to probe an address first."
+                    action={
+                        <div className="flex flex-wrap gap-2">
+                            <SettingsLinkButton />
+                            <Button
+                                variant="outline"
+                                nativeButton={false}
+                                render={<Link href="/analyze" />}
+                            >
+                                Analyze
+                            </Button>
+                        </div>
+                    }
+                />
             ) : (
                 chainIds.map((id) => (
                     <ChainSection

@@ -1,6 +1,7 @@
 "use client"
 
 import ChainIcon from "@/components/common/chain-icon"
+import { PageLoading } from "@/components/common/empty-state"
 import { Button } from "@/components/ui/button"
 import {
     Card,
@@ -92,7 +93,7 @@ export default function SettingsPage() {
     }
 
     if (!hydrated) {
-        return <p className="text-sm text-muted-foreground">Loading…</p>
+        return <PageLoading />
     }
 
     return (

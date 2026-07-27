@@ -1,5 +1,10 @@
 "use client"
 
+import {
+  EmptyStateCard,
+  PageLoading,
+  SettingsLinkButton,
+} from "@/components/common/empty-state"
 import { PageHeader, PageShell } from "@/components/common/page-shell"
 import { Button } from "@/components/ui/button"
 import {
@@ -60,20 +65,16 @@ export default function ActivityPage() {
   })
 
   if (!hydrated) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>
+    return <PageLoading />
   }
 
   if (!isConnected || !address) {
     return (
       <PageShell>
-        <Card>
-          <CardHeader>
-            <CardTitle>Wallet not connected</CardTitle>
-            <CardDescription>
-              Connect a wallet to see token activity.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <EmptyStateCard
+          title="Wallet not connected"
+          description="Connect a wallet to see token activity on the connected chain."
+        />
       </PageShell>
     )
   }
@@ -81,19 +82,22 @@ export default function ActivityPage() {
   if (currentChainTokens.length === 0) {
     return (
       <PageShell>
-        <Card>
-          <CardHeader>
-            <CardTitle>No tokens on this chain</CardTitle>
-            <CardDescription>
-              Add a token for {chain?.name ?? "this network"} in Settings first.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button nativeButton={false} render={<Link href="/settings" />}>
-              Go to Settings
-            </Button>
-          </CardContent>
-        </Card>
+        <EmptyStateCard
+          title="No tokens on this chain"
+          description={`Add a token for ${chain?.name ?? "this network"} in Settings, or Analyze an address first.`}
+          action={
+            <div className="flex flex-wrap gap-2">
+              <SettingsLinkButton />
+              <Button
+                variant="outline"
+                nativeButton={false}
+                render={<Link href="/analyze" />}
+              >
+                Analyze
+              </Button>
+            </div>
+          }
+        />
       </PageShell>
     )
   }
@@ -129,11 +133,15 @@ export default function ActivityPage() {
           {isLoading ? (
             <ActivitySkeleton />
           ) : isError ? (
-            <div className="space-y-2">
-              <p className="text-sm text-destructive">
-                Failed to load
-                {error instanceof Error ? `: ${error.message}` : "."}
-              </p>
+            <div className="space-y-3">
+              <div>
+                <p className="text-sm font-medium">Failed to load activity</p>
+                <p className="text-sm text-muted-foreground">
+                  {error instanceof Error
+                    ? error.message
+                    : "Could not fetch Transfer logs. Check RPC limits and try again."}
+                </p>
+              </div>
               <Button
                 type="button"
                 variant="outline"
@@ -144,9 +152,22 @@ export default function ActivityPage() {
               </Button>
             </div>
           ) : activities.length === 0 ? (
-            <p className="text-sm text-muted-foreground">
-              No transfers found in this range.
-            </p>
+            <div className="space-y-3">
+              <div>
+                <p className="text-sm font-medium">No transfers yet</p>
+                <p className="text-sm text-muted-foreground">
+                  Nothing found in the scanned block range for these tokens.
+                </p>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void refetch()}
+              >
+                Refresh
+              </Button>
+            </div>
           ) : (
             <ul className="flex flex-col gap-3">
               {activities.map((activity) => {

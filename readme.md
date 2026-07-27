@@ -12,6 +12,8 @@ Multi-chain ERC20 dashboard built with **Next.js**, **wagmi v3**, and **viem**. 
 - **Activity**: Transfer events for managed tokens on the **connected chain**
   - First load scans a short lookback window via `eth_getLogs`
   - Later loads only fetch new blocks; results cached in `localStorage` to cut RPC usage
+- **Analyze**: Slim pre-check for an address (bytecode, ERC20 fields, `owner()`), suggests token type, one-click add to Settings
+- Shared empty / error / loading states across Dashboard, Mint, Transfer, Activity
 - Sepolia JSON-RPC proxy at `/api/rpc/sepolia` (keeps Alchemy/Infura keys server-side)
 - Foundry contract + ABI sync / deploy scripts
 
@@ -55,6 +57,7 @@ pnpm dev
 3. **Dashboard** → check balance
 4. **Mint** / **Transfer** → select token → switch chain if needed
 5. **Activity** → recent Transfer events for managed tokens on the connected chain
+6. **Analyze** → paste an address to detect ERC20 / owner and add to Settings
 
 ## Deploy to Sepolia
 

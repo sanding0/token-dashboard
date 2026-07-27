@@ -3,6 +3,7 @@ import {
     ArrowLeftRight,
     House,
     Plus,
+    Search,
     Settings,
     type LucideIcon,
 } from "lucide-react"
@@ -42,6 +43,11 @@ export const navigationItems: NavigationEntry[] = [
         label: "Activity",
         href: "/activity",
         icon: Activity,
+    },
+    {
+        label: "Analyze",
+        href: "/analyze",
+        icon: Search,
     },
     {
         label: "Settings",
