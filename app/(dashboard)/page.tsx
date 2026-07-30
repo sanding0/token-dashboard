@@ -8,6 +8,7 @@ import {
 } from "@/components/common/empty-state"
 import { PageHeader, PageShell } from "@/components/common/page-shell"
 import TokenBalance from "@/components/common/token-balance"
+import { ClaimFaucetCard } from "@/components/dashboard/claim-faucet-card"
 import { Button } from "@/components/ui/button"
 import {
     Card,
@@ -184,6 +185,8 @@ export default function DashboardPage() {
                     </Button>
                 }
             />
+
+            <ClaimFaucetCard />
 
             {!isConnected || !address ? (
                 <EmptyStateCard
