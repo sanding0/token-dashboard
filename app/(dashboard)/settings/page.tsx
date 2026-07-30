@@ -12,13 +12,28 @@ import {
     CardTitle,
 } from "@/components/ui/card"
 import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogFooter,
+    DialogHeader,
+    DialogTitle,
+} from "@/components/ui/dialog"
+import {
     Field,
     FieldDescription,
     FieldGroup,
     FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { useManagedTokens } from "@/hooks/use-managed-tokens"
+import {
+    useManagedTokens,
+    type ManagedToken,
+} from "@/hooks/use-managed-tokens"
+import {
+    downloadManagedTokensExport,
+    parseManagedTokensImport,
+} from "@/lib/managed-tokens-io"
 import {
     DEFAULT_TOKEN_KIND,
     TOKEN_KINDS,
@@ -26,8 +41,8 @@ import {
     getTokenKind,
     type TokenKindId,
 } from "@/lib/token-kinds"
-import { Trash2 } from "lucide-react"
-import { useState } from "react"
+import { Download, Trash2, Upload } from "lucide-react"
+import { useRef, useState } from "react"
 import { toast } from "sonner"
 import { getAddress, isAddress } from "viem"
 import { useChainId, useChains } from "wagmi"
@@ -35,12 +50,17 @@ import { useChainId, useChains } from "wagmi"
 export default function SettingsPage() {
     const chains = useChains()
     const walletChainId = useChainId()
-    const { tokens, addToken, removeToken, clear, hydrated } = useManagedTokens()
+    const { tokens, addToken, removeToken, importTokens, clear, hydrated } = useManagedTokens()
+    const fileInputRef = useRef<HTMLInputElement>(null)
 
     const [label, setLabel] = useState("")
     const [address, setAddress] = useState("")
     const [chainId, setChainId] = useState<number>(walletChainId || chains[0]?.id || 1)
     const [kind, setKind] = useState<TokenKindId>(DEFAULT_TOKEN_KIND)
+    const [pendingImport, setPendingImport] = useState<{
+        tokens: ManagedToken[]
+        invalidCount: number
+    } | null>(null)
 
     const handleAdd = (e: React.SubmitEvent) => {
         e.preventDefault()
@@ -90,6 +110,70 @@ export default function SettingsPage() {
         if (tokens.length === 0) return
         clear()
         toast.success("All tokens cleared")
+    }
+
+    const handleExport = () => {
+        if (tokens.length === 0) {
+            toast.error("No tokens to export")
+            return
+        }
+        downloadManagedTokensExport(tokens)
+        toast.success(`Exported ${tokens.length} token${tokens.length === 1 ? "" : "s"}`)
+    }
+
+    const handleImportFile = async (file: File | undefined) => {
+        if (!file) return
+
+        let raw: string
+        try {
+            raw = await file.text()
+        } catch {
+            toast.error("Failed to read file")
+            return
+        }
+
+        const parsed = parseManagedTokensImport(raw)
+        if (!parsed.ok) {
+            toast.error(parsed.error)
+            return
+        }
+
+        if (tokens.length === 0) {
+            applyImport(parsed.tokens, "replace", parsed.invalidCount)
+            return
+        }
+
+        setPendingImport({
+            tokens: parsed.tokens,
+            invalidCount: parsed.invalidCount,
+        })
+    }
+
+    const applyImport = (
+        incoming: ManagedToken[],
+        mode: "merge" | "replace",
+        invalidCount: number,
+    ) => {
+        const { added, skipped } = importTokens(incoming, mode)
+        setPendingImport(null)
+
+        const parts: string[] = []
+        if (mode === "replace") {
+            parts.push(`Imported ${added} token${added === 1 ? "" : "s"}`)
+        } else {
+            parts.push(`Added ${added}`)
+            if (skipped > 0) parts.push(`skipped ${skipped} duplicate${skipped === 1 ? "" : "s"}`)
+        }
+        if (invalidCount > 0) {
+            parts.push(`ignored ${invalidCount} invalid`)
+        }
+
+        if (mode === "merge" && added === 0 && skipped > 0) {
+            toast.message(parts.join(", "))
+            return
+        }
+
+        toast.success(parts.join(", "))
     }
 
     if (!hydrated) {
@@ -178,6 +262,46 @@ export default function SettingsPage() {
             </Card>
 
             <Card>
+                <CardHeader>
+                    <CardTitle>Backup</CardTitle>
+                    <CardDescription>
+                        Export managed tokens as JSON, or import from another browser.
+                        Duplicates (same chain + address) are skipped when merging.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="flex flex-wrap gap-2">
+                    <Button
+                        type="button"
+                        variant="outline"
+                        disabled={tokens.length === 0}
+                        onClick={handleExport}
+                    >
+                        <Download data-icon="inline-start" />
+                        Export
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="outline"
+                        onClick={() => fileInputRef.current?.click()}
+                    >
+                        <Upload data-icon="inline-start" />
+                        Import
+                    </Button>
+                    <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="application/json,.json"
+                        className="sr-only"
+                        onChange={(e) => {
+                            const file = e.target.files?.[0]
+                            void handleImportFile(file)
+                            e.target.value = ""
+                        }}
+                    />
+                </CardContent>
+            </Card>
+
+            <Card>
                 <CardHeader className="has-data-[slot=card-action]:grid-cols-[1fr_auto]">
                     <CardTitle>Managed tokens</CardTitle>
                     <CardDescription>
@@ -239,6 +363,64 @@ export default function SettingsPage() {
                     )}
                 </CardContent>
             </Card>
+
+            <Dialog
+                open={pendingImport !== null}
+                onOpenChange={(open) => {
+                    if (!open) setPendingImport(null)
+                }}
+            >
+                <DialogContent>
+                    <DialogHeader>
+                        <DialogTitle>Import tokens</DialogTitle>
+                        <DialogDescription>
+                            Found {pendingImport?.tokens.length ?? 0} valid token
+                            {(pendingImport?.tokens.length ?? 0) === 1 ? "" : "s"}
+                            {(pendingImport?.invalidCount ?? 0) > 0
+                                ? ` (${pendingImport?.invalidCount} invalid ignored)`
+                                : ""}
+                            . You already have {tokens.length} saved. Merge keeps existing
+                            entries; replace clears them first.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <DialogFooter>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => setPendingImport(null)}
+                        >
+                            Cancel
+                        </Button>
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                if (!pendingImport) return
+                                applyImport(
+                                    pendingImport.tokens,
+                                    "merge",
+                                    pendingImport.invalidCount,
+                                )
+                            }}
+                        >
+                            Merge
+                        </Button>
+                        <Button
+                            type="button"
+                            onClick={() => {
+                                if (!pendingImport) return
+                                applyImport(
+                                    pendingImport.tokens,
+                                    "replace",
+                                    pendingImport.invalidCount,
+                                )
+                            }}
+                        >
+                            Replace all
+                        </Button>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
         </div>
     )
 }

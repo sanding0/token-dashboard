@@ -46,5 +46,45 @@ export function useManagedTokens() {
     setTokens((prev) => prev.filter((t) => t.id !== id))
   }
 
-  return { tokens, addToken, removeToken, hydrated, clear: remove }
+  function importTokens(
+    incoming: ManagedToken[],
+    mode: "merge" | "replace" = "merge",
+  ): { added: number; skipped: number } {
+    if (mode === "replace") {
+      const next = incoming.map(normalizeToken)
+      setTokens(next)
+      return { added: next.length, skipped: 0 }
+    }
+
+    let added = 0
+    let skipped = 0
+    setTokens((prev) => {
+      const next = prev.map(normalizeToken)
+      for (const token of incoming) {
+        const normalized = normalizeToken(token)
+        const exists = next.some(
+          (t) =>
+            t.chainId === normalized.chainId &&
+            t.address.toLowerCase() === normalized.address.toLowerCase(),
+        )
+        if (exists) {
+          skipped++
+          continue
+        }
+        next.push(normalized)
+        added++
+      }
+      return next
+    })
+    return { added, skipped }
+  }
+
+  return {
+    tokens,
+    addToken,
+    removeToken,
+    importTokens,
+    hydrated,
+    clear: remove,
+  }
 }
