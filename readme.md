@@ -15,6 +15,7 @@ Multi-chain ERC20 dashboard built with **Next.js**, **wagmi v3**, and **viem**. 
 - **Analyze**: Slim pre-check for an address (bytecode, ERC20 fields, `owner()`), suggests token type, one-click add to Settings
 - Shared empty / error / loading states across Dashboard, Mint, Transfer, Activity
 - Sepolia JSON-RPC proxy at `/api/rpc/sepolia` (keeps Alchemy/Infura keys server-side)
+- **Demo faucet** at `/api/faucet`: server mints MyToken to the connected wallet (rate-limited)
 - Foundry contract + ABI sync / deploy scripts
 
 ## Setup
@@ -36,7 +37,10 @@ Copy `.env.example` → `.env.local` for the Next app. Put deploy keys in `contr
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | `.env.local` | Browser RPC; keep as `/api/rpc/sepolia` (proxy path, no key) |
 | `SEPOLIA_RPC_URL` | `.env.local` | Server-only Alchemy/Infura URL for the proxy **and** `pnpm deploy:sepolia` |
 | `NEXT_PUBLIC_APP_URL` | `.env.local` | Optional; proxy same-origin allowlist |
-| `NEXT_PUBLIC_CONTRACT_ADDRESS` | `.env.local` | Optional; default Anvil demo address |
+| `NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS` | `.env.local` | Demo MyToken address (Dashboard + faucet) |
+| `NEXT_PUBLIC_FAUCET_CHAIN_ID` | `.env.local` | Faucet / demo token chain (`11155111` or `31337`) |
+| `FAUCET_PRIVATE_KEY` | `.env.local` | Server-only; must be token **owner** (pays mint gas) |
+| `FAUCET_AMOUNT` / `FAUCET_COOLDOWN_SECONDS` | `.env.local` | Optional drip size / cooldown |
 | `SEPOLIA_DEPLOYER_PRIVATE_KEY` | `contracts/.env` | Deployer key for Sepolia |
 | `ETHERSCAN_API_KEY` | `contracts/.env` | Optional; enables forge `--verify` |
 
@@ -80,7 +84,21 @@ pnpm deploy:anvil    # local Anvil (optional keys; defaults work)
 pnpm deploy:sepolia  # reads SEPOLIA_RPC_URL from .env.local + key from contracts/.env
 ```
 
-Deployer must have Sepolia ETH. After deploy, add the printed address in **Settings** (Sepolia · Ownable + Mint), then use **Activity** on Sepolia to see mint/transfer events.
+Deployer must have Sepolia ETH. After deploy, put the address in `.env.local` as `NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS` (Dashboard auto-adds it) **or** add it manually in **Settings**.
+
+### Demo faucet (server mint)
+
+After deploy, add to `.env.local`:
+
+```bash
+NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS=0xYourToken
+NEXT_PUBLIC_FAUCET_CHAIN_ID=11155111
+FAUCET_PRIVATE_KEY=0x...   # same as deployer / token owner; needs ETH for gas
+```
+
+Restart `pnpm dev`. On **Dashboard**, connect a wallet and click **Claim tokens**. The API mints via `owner.mint` (visitor pays no gas). Cooldown is in-memory (resets if the server restarts).
+
+For local Anvil, use `NEXT_PUBLIC_FAUCET_CHAIN_ID=31337` and Anvil account #0 as `FAUCET_PRIVATE_KEY`.
 
 ## Scripts
 
