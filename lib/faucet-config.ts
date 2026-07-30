@@ -1,4 +1,8 @@
-import { isAddress, type Address, type Hex } from "viem"
+import {
+  getAppTokenAddress,
+  getAppTokenChainId,
+} from "@/lib/app-token"
+import type { Address, Hex } from "viem"
 import { anvil, sepolia } from "viem/chains"
 
 export const FAUCET_DEFAULT_AMOUNT = "100"
@@ -12,25 +16,8 @@ export type FaucetPublicConfig = {
   cooldownSeconds: number
 }
 
-function parseChainId(): number {
-  const raw =
-    process.env.FAUCET_CHAIN_ID?.trim() ||
-    process.env.NEXT_PUBLIC_FAUCET_CHAIN_ID?.trim()
-  if (raw) {
-    const n = Number(raw)
-    if (Number.isInteger(n) && n > 0) return n
-  }
-  return sepolia.id
-}
-
-function parseContractAddress(): Address | null {
-  const raw = process.env.NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS?.trim()
-  if (!raw || !isAddress(raw)) return null
-  return raw
-}
-
 export function getFaucetPublicConfig(): FaucetPublicConfig {
-  const contractAddress = parseContractAddress()
+  const contractAddress = getAppTokenAddress()
   const hasKey = Boolean(process.env.FAUCET_PRIVATE_KEY?.trim())
   const amount =
     process.env.FAUCET_AMOUNT?.trim() || FAUCET_DEFAULT_AMOUNT
@@ -39,9 +26,14 @@ export function getFaucetPublicConfig(): FaucetPublicConfig {
     ? Math.max(0, Number(cooldownRaw) || FAUCET_DEFAULT_COOLDOWN_SECONDS)
     : FAUCET_DEFAULT_COOLDOWN_SECONDS
 
+  const chainOverride = process.env.FAUCET_CHAIN_ID?.trim()
+  const chainId = chainOverride
+    ? Number(chainOverride) || getAppTokenChainId()
+    : getAppTokenChainId()
+
   return {
     enabled: hasKey && contractAddress != null,
-    chainId: parseChainId(),
+    chainId,
     contractAddress,
     amount,
     cooldownSeconds,

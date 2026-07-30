@@ -1,7 +1,7 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import type { ManagedToken } from "@/hooks/use-managed-tokens"
+import type { AppToken } from "@/lib/app-token"
 import { AppChainId, getChainClient } from "@/lib/wagmi-config"
 import {
   type Client,
@@ -152,7 +152,7 @@ async function getTransferLogs(
 async function logsToActivities(
   client: Client,
   wallet: Address,
-  tokens: ManagedToken[],
+  tokens: AppToken[],
   logs: Awaited<ReturnType<typeof getTransferLogs>>,
 ): Promise<TokenActivity[]> {
   const tokenByAddress = new Map(
@@ -226,7 +226,7 @@ async function logsToActivities(
 async function fetchTokenActivity(
   client: Client,
   wallet: Address,
-  tokens: ManagedToken[],
+  tokens: AppToken[],
   chainId: number,
   tokenKey: string,
 ): Promise<TokenActivity[]> {
@@ -279,7 +279,7 @@ export function useTokenActivity({
   enabled = true,
 }: {
   wallet?: Address
-  tokens: ManagedToken[]
+  tokens: AppToken[]
   chainId?: AppChainId
   enabled?: boolean
 }) {

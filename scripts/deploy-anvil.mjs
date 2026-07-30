@@ -48,4 +48,6 @@ for (const target of DEPLOY_LIST) {
 }
 
 console.log("\nAll scripts deployed to Anvil.")
-console.log("Copy the logged address into Settings (chain: Anvil, type: Ownable + Mint).")
+console.log(
+  "Set NEXT_PUBLIC_TOKEN_ADDRESS to the logged address and NEXT_PUBLIC_TOKEN_CHAIN_ID=31337 in .env.local.",
+)

@@ -72,7 +72,7 @@ export async function POST(request: Request) {
 
   if (!config.enabled || !config.contractAddress || !privateKey) {
     return jsonError(
-      "Faucet is not configured. Set FAUCET_PRIVATE_KEY and NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS.",
+      "Faucet is not configured. Set FAUCET_PRIVATE_KEY and NEXT_PUBLIC_TOKEN_ADDRESS.",
       503,
     )
   }

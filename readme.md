@@ -1,19 +1,18 @@
 # Token Dashboard
 
-Multi-chain ERC20 dashboard built with **Next.js**, **wagmi v3**, and **viem**. Manage token contracts in localStorage, view balances, mint/transfer, and browse recent Transfer activity.
+Single-ERC20 dashboard for **MyToken**, built with **Next.js**, **wagmi v3**, and **viem**. Configure one contract address via env, then view balances, mint/transfer, claim from the faucet, and browse Transfer activity.
 
 ## Features
 
 - Wallet connect (injected / MetaMask + optional WalletConnect)
 - Chain switch UX
-- Managed tokens persisted in `localStorage` (type: ERC20 or Ownable + Mint)
-- Dashboard balances grouped by chain (native + managed ERC20 across chains)
+- **One app token** from env (`NEXT_PUBLIC_TOKEN_ADDRESS` + chain id) — not user-editable in the browser
+- Dashboard balances (native + app token)
 - Mint / Transfer flows (wrong-network CTA + tx explorer link)
-- **Activity**: Transfer events for managed tokens on the **connected chain**
+- **Activity**: Transfer events for the app token on its chain
   - First load scans a short lookback window via `eth_getLogs`
   - Later loads only fetch new blocks; results cached in `localStorage` to cut RPC usage
-- **Analyze**: Slim pre-check for an address (bytecode, ERC20 fields, `owner()`), suggests token type, one-click add to Settings
-- Shared empty / error / loading states across Dashboard, Mint, Transfer, Activity
+- Shared empty / error / loading states
 - Sepolia JSON-RPC proxy at `/api/rpc/sepolia` (keeps Alchemy/Infura keys server-side)
 - **Demo faucet** at `/api/faucet`: server mints MyToken to the connected wallet (rate-limited)
 - Foundry contract + ABI sync / deploy scripts
@@ -34,15 +33,18 @@ Copy `.env.example` → `.env.local` for the Next app. Put deploy keys in `contr
 |----------|-------|-------|
 | `NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID` | `.env.local` | Optional; enables WalletConnect |
 | `NEXT_PUBLIC_MAINNET_RPC_URL` | `.env.local` | Optional mainnet RPC override |
+| `NEXT_PUBLIC_TOKEN_ADDRESS` | `.env.local` | App MyToken address |
+| `NEXT_PUBLIC_TOKEN_CHAIN_ID` | `.env.local` | App token chain (`11155111` or `31337`) |
+| `NEXT_PUBLIC_TOKEN_LABEL` | `.env.local` | Optional display name (default `MyToken`) |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | `.env.local` | Browser RPC; keep as `/api/rpc/sepolia` (proxy path, no key) |
 | `SEPOLIA_RPC_URL` | `.env.local` | Server-only Alchemy/Infura URL for the proxy **and** `pnpm deploy:sepolia` |
 | `NEXT_PUBLIC_APP_URL` | `.env.local` | Optional; proxy same-origin allowlist |
-| `NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS` | `.env.local` | Demo MyToken address (Dashboard + faucet) |
-| `NEXT_PUBLIC_FAUCET_CHAIN_ID` | `.env.local` | Faucet / demo token chain (`11155111` or `31337`) |
 | `FAUCET_PRIVATE_KEY` | `.env.local` | Server-only; must be token **owner** (pays mint gas) |
 | `FAUCET_AMOUNT` / `FAUCET_COOLDOWN_SECONDS` | `.env.local` | Optional drip size / cooldown |
 | `SEPOLIA_DEPLOYER_PRIVATE_KEY` | `contracts/.env` | Deployer key for Sepolia |
 | `ETHERSCAN_API_KEY` | `contracts/.env` | Optional; enables forge `--verify` |
+
+Legacy aliases still work: `NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS`, `NEXT_PUBLIC_FAUCET_CHAIN_ID`.
 
 ## Local Anvil demo
 
@@ -56,12 +58,13 @@ pnpm abi:sync
 pnpm dev
 ```
 
-1. Connect MetaMask to Anvil (`http://127.0.0.1:8545`, chain id `31337`)
-2. **Settings** → add token (label + chain + address + type **Ownable + Mint**)
-3. **Dashboard** → check balance
-4. **Mint** / **Transfer** → select token → switch chain if needed
-5. **Activity** → recent Transfer events for managed tokens on the connected chain
-6. **Analyze** → paste an address to detect ERC20 / owner and add to Settings
+1. After deploy, set in `.env.local`:
+   - `NEXT_PUBLIC_TOKEN_ADDRESS=0x...`
+   - `NEXT_PUBLIC_TOKEN_CHAIN_ID=31337`
+2. Connect MetaMask to Anvil (`http://127.0.0.1:8545`, chain id `31337`)
+3. **Dashboard** → check balance / claim faucet
+4. **Mint** / **Transfer** → switch chain if needed
+5. **Activity** → recent Transfer events for the app token
 
 ## Deploy to Sepolia
 
@@ -84,21 +87,24 @@ pnpm deploy:anvil    # local Anvil (optional keys; defaults work)
 pnpm deploy:sepolia  # reads SEPOLIA_RPC_URL from .env.local + key from contracts/.env
 ```
 
-Deployer must have Sepolia ETH. After deploy, put the address in `.env.local` as `NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS` (Dashboard auto-adds it) **or** add it manually in **Settings**.
+Deployer must have Sepolia ETH. After deploy, put the address in `.env.local`:
+
+```bash
+NEXT_PUBLIC_TOKEN_ADDRESS=0xYourToken
+NEXT_PUBLIC_TOKEN_CHAIN_ID=11155111
+```
 
 ### Demo faucet (server mint)
 
-After deploy, add to `.env.local`:
-
 ```bash
-NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS=0xYourToken
-NEXT_PUBLIC_FAUCET_CHAIN_ID=11155111
+NEXT_PUBLIC_TOKEN_ADDRESS=0xYourToken
+NEXT_PUBLIC_TOKEN_CHAIN_ID=11155111
 FAUCET_PRIVATE_KEY=0x...   # same as deployer / token owner; needs ETH for gas
 ```
 
 Restart `pnpm dev`. On **Dashboard**, connect a wallet and click **Claim tokens**. The API mints via `owner.mint` (visitor pays no gas). Cooldown is in-memory (resets if the server restarts).
 
-For local Anvil, use `NEXT_PUBLIC_FAUCET_CHAIN_ID=31337` and Anvil account #0 as `FAUCET_PRIVATE_KEY`.
+For local Anvil, use `NEXT_PUBLIC_TOKEN_CHAIN_ID=31337` and Anvil account #0 as `FAUCET_PRIVATE_KEY`.
 
 ## Scripts
 
