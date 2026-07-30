@@ -15,7 +15,7 @@ const geistMono = Geist_Mono({
 
 export const metadata: Metadata = {
   title: "Token Dashboard",
-  description: "Multi-chain ERC20 dashboard with wallet connect, mint, and managed tokens",
+  description: "Single-ERC20 dashboard for MT — balances, mint, transfer, faucet, and activity",
 };
 
 export default function RootLayout({

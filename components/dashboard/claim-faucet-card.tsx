@@ -8,15 +8,15 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
-import { useManagedTokens } from "@/hooks/use-managed-tokens"
 import { getExplorerTxUrl, shortenHash } from "@/lib/explorer"
 import {
-  getDemoContractAddress,
-  getDemoFaucetChainId,
-} from "@/lib/faucet-public"
+  getAppTokenAddress,
+  getAppTokenChainId,
+  getAppTokenLabel,
+} from "@/lib/app-token"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Gift } from "lucide-react"
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { toast } from "sonner"
 import { type Address, type Hash } from "viem"
 import { useChains, useConnection } from "wagmi"
@@ -54,12 +54,12 @@ export function ClaimFaucetCard() {
   const { address, isConnected } = useConnection()
   const chains = useChains()
   const queryClient = useQueryClient()
-  const { addToken, tokens, hydrated } = useManagedTokens()
 
   const [claiming, setClaiming] = useState(false)
 
-  const demoAddress = getDemoContractAddress()
-  const demoChainId = getDemoFaucetChainId()
+  const tokenAddress = getAppTokenAddress()
+  const tokenChainId = getAppTokenChainId()
+  const tokenLabel = getAppTokenLabel()
 
   const {
     data: status,
@@ -70,24 +70,6 @@ export function ClaimFaucetCard() {
     queryFn: () => fetchFaucetStatus(address),
   })
 
-  // Ensure demo token appears in managed list so balances refresh after claim
-  useEffect(() => {
-    if (!hydrated || !demoAddress) return
-    const exists = tokens.some(
-      (t) =>
-        t.chainId === demoChainId &&
-        t.address.toLowerCase() === demoAddress.toLowerCase(),
-    )
-    if (exists) return
-    addToken({
-      id: `${demoChainId}-${demoAddress.toLowerCase()}`,
-      label: "MT",
-      chainId: demoChainId,
-      address: demoAddress,
-      kind: "ownableMintable",
-    })
-  }, [hydrated, demoAddress, demoChainId, tokens, addToken])
-
   const handleClaim = async () => {
     if (!address) {
       toast.error("Connect a wallet first")
@@ -96,9 +78,6 @@ export function ClaimFaucetCard() {
 
     setClaiming(true)
 
-
-    alert("Claiming, address: " + address)
-    
     try {
       const res = await fetch("/api/faucet", {
         method: "POST",
@@ -125,10 +104,10 @@ export function ClaimFaucetCard() {
       }
 
       const hash = data.hash
-      const chainId = data.chainId ?? demoChainId
+      const chainId = data.chainId ?? tokenChainId
       const url = hash ? getExplorerTxUrl(chainId, hash, chains) : null
 
-      toast.success(`Claimed ${data.amount ?? ""} demo tokens`, {
+      toast.success(`Claimed ${data.amount ?? ""} ${tokenLabel}`, {
         description: hash ? shortenHash(hash) : undefined,
         action: url
           ? {
@@ -164,7 +143,7 @@ export function ClaimFaucetCard() {
           <CardDescription>
             Not configured. Set{" "}
             <code className="text-xs">FAUCET_PRIVATE_KEY</code> (token owner)
-            and <code className="text-xs">NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS</code>{" "}
+            and <code className="text-xs">NEXT_PUBLIC_TOKEN_ADDRESS</code>{" "}
             in <code className="text-xs">.env.local</code>, then restart{" "}
             <code className="text-xs">pnpm dev</code>.
           </CardDescription>
@@ -185,11 +164,21 @@ export function ClaimFaucetCard() {
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <Gift className="size-4" />
-          Claim demo tokens
+          Claim {tokenLabel}
         </CardTitle>
         <CardDescription>
-          Server mints {status.amount} MT to your wallet on {chainName}. Limit:
-          once per {formatCooldown(status.cooldownSeconds * 1000)}.
+          Server mints {status.amount} {tokenLabel} to your wallet on {chainName}
+          {tokenAddress ? (
+            <>
+              {" "}
+              (
+              <span className="font-mono text-xs">
+                {tokenAddress.slice(0, 6)}…{tokenAddress.slice(-4)}
+              </span>
+              )
+            </>
+          ) : null}
+          . Limit: once per {formatCooldown(status.cooldownSeconds * 1000)}.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

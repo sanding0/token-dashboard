@@ -2,8 +2,6 @@
 
 import {
   EmptyStateCard,
-  PageLoading,
-  SettingsLinkButton,
 } from "@/components/common/empty-state"
 import { PageHeader, PageShell } from "@/components/common/page-shell"
 import { Button } from "@/components/ui/button"
@@ -15,7 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
-import { useManagedTokens } from "@/hooks/use-managed-tokens"
+import { useAppToken } from "@/hooks/use-app-token"
 import {
   ACTIVITY_LOOKBACK_BLOCKS,
   useTokenActivity,
@@ -23,7 +21,7 @@ import {
 } from "@/hooks/use-token-activity"
 import { getExplorerTxUrl, shortenAddress, shortenHash } from "@/lib/explorer"
 import { AppChainId } from "@/lib/wagmi-config"
-import Link from "next/link"
+import { useMemo } from "react"
 import { useChains, useConnection } from "wagmi"
 
 function otherParty(activity: TokenActivity) {
@@ -48,10 +46,13 @@ export default function ActivityPage() {
   const { address, isConnected, chainId } = useConnection()
   const chains = useChains()
   const chain = chains.find((c) => c.id === chainId)
-  const { tokens, hydrated } = useManagedTokens()
+  const { token, configured } = useAppToken()
+
+  const tokens = useMemo(() => (token ? [token] : []), [token])
+  const onTokenChain = Boolean(token && chainId === token.chainId)
+
   const {
     activities,
-    currentChainTokens,
     isLoading,
     isFetching,
     isError,
@@ -61,11 +62,18 @@ export default function ActivityPage() {
     wallet: address,
     tokens,
     chainId: chainId as AppChainId | undefined,
-    enabled: hydrated && isConnected,
+    enabled: isConnected && onTokenChain,
   })
 
-  if (!hydrated) {
-    return <PageLoading />
+  if (!configured || !token) {
+    return (
+      <PageShell>
+        <EmptyStateCard
+          title="App token not configured"
+          description="Set NEXT_PUBLIC_TOKEN_ADDRESS and NEXT_PUBLIC_TOKEN_CHAIN_ID in .env.local, then restart the dev server."
+        />
+      </PageShell>
+    )
   }
 
   if (!isConnected || !address) {
@@ -73,30 +81,19 @@ export default function ActivityPage() {
       <PageShell>
         <EmptyStateCard
           title="Wallet not connected"
-          description="Connect a wallet to see token activity on the connected chain."
+          description="Connect a wallet to see token activity."
         />
       </PageShell>
     )
   }
 
-  if (currentChainTokens.length === 0) {
+  if (!onTokenChain) {
+    const tokenChain = chains.find((c) => c.id === token.chainId)
     return (
       <PageShell>
         <EmptyStateCard
-          title="No tokens on this chain"
-          description={`Add a token for ${chain?.name ?? "this network"} in Settings, or Analyze an address first.`}
-          action={
-            <div className="flex flex-wrap gap-2">
-              <SettingsLinkButton />
-              <Button
-                variant="outline"
-                nativeButton={false}
-                render={<Link href="/analyze" />}
-              >
-                Analyze
-              </Button>
-            </div>
-          }
+          title="Wrong network"
+          description={`Switch to ${tokenChain?.name ?? `chain ${token.chainId}`} to see ${token.label} activity.`}
         />
       </PageShell>
     )
@@ -106,7 +103,7 @@ export default function ActivityPage() {
     <PageShell>
       <PageHeader
         title="Activity"
-        description={`Transfer events for managed tokens on the connected chain. First load scans ~${ACTIVITY_LOOKBACK_BLOCKS.toLocaleString()} blocks; later loads only fetch new blocks (cached in localStorage).`}
+        description={`Transfer events for ${token.label}. First load scans ~${ACTIVITY_LOOKBACK_BLOCKS.toLocaleString()} blocks; later loads only fetch new blocks (cached in localStorage).`}
         action={
           <Button
             type="button"
@@ -124,9 +121,7 @@ export default function ActivityPage() {
         <CardHeader>
           <CardTitle>Recent transfers</CardTitle>
           <CardDescription>
-            {currentChainTokens.length} token
-            {currentChainTokens.length === 1 ? "" : "s"} on{" "}
-            {chain?.name ?? `chain ${chainId}`}
+            {token.label} on {chain?.name ?? `chain ${chainId}`}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -156,7 +151,7 @@ export default function ActivityPage() {
               <div>
                 <p className="text-sm font-medium">No transfers yet</p>
                 <p className="text-sm text-muted-foreground">
-                  Nothing found in the scanned block range for these tokens.
+                  Nothing found in the scanned block range for this token.
                 </p>
               </div>
               <Button
