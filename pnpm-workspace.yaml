@@ -1,3 +1,7 @@
+packages:
+  - "."
+  - "subgraph"
+
 allowBuilds:
   '@reown/appkit': true
   sharp: true

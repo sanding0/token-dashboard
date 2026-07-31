@@ -1,0 +1,16 @@
+{
+  "name": "token-dashboard-subgraph",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "codegen": "graph codegen",
+    "build": "graph build --network sepolia",
+    "auth": "graph auth",
+    "deploy": "graph deploy --network sepolia",
+    "test": "graph test"
+  },
+  "devDependencies": {
+    "@graphprotocol/graph-cli": "^0.98.1",
+    "@graphprotocol/graph-ts": "^0.38.2"
+  }
+}
