@@ -23,6 +23,7 @@ import { getExplorerTxUrl, shortenAddress, shortenHash } from "@/lib/explorer"
 import { AppChainId } from "@/lib/wagmi-config"
 import { useMemo } from "react"
 import { useChains, useConnection } from "wagmi"
+import { formatUnixSecondsToDateTime } from "@/lib/utils"
 
 function otherParty(activity: TokenActivity) {
   return activity.kind === "send" ? activity.to : activity.from
@@ -53,6 +54,7 @@ export default function ActivityPage() {
 
   const {
     activities,
+    source,
     isLoading,
     isFetching,
     isError,
@@ -99,11 +101,16 @@ export default function ActivityPage() {
     )
   }
 
+  const activityDescription =
+    source === "subgraph"
+      ? `Transfer events for ${token.label}, indexed via The Graph.`
+      : `Transfer events for ${token.label}. First load scans ~${ACTIVITY_LOOKBACK_BLOCKS.toLocaleString()} blocks via RPC; later loads only fetch new blocks (cached in localStorage). Set NEXT_PUBLIC_SUBGRAPH_URL to use The Graph.`
+
   return (
     <PageShell>
       <PageHeader
         title="Activity"
-        description={`Transfer events for ${token.label}. First load scans ~${ACTIVITY_LOOKBACK_BLOCKS.toLocaleString()} blocks; later loads only fetch new blocks (cached in localStorage).`}
+        description={activityDescription}
         action={
           <Button
             type="button"
@@ -134,7 +141,9 @@ export default function ActivityPage() {
                 <p className="text-sm text-muted-foreground">
                   {error instanceof Error
                     ? error.message
-                    : "Could not fetch Transfer logs. Check RPC limits and try again."}
+                    : source === "subgraph"
+                      ? "Could not query the subgraph. Check NEXT_PUBLIC_SUBGRAPH_URL."
+                      : "Could not fetch Transfer logs. Check RPC limits and try again."}
                 </p>
               </div>
               <Button
@@ -151,7 +160,9 @@ export default function ActivityPage() {
               <div>
                 <p className="text-sm font-medium">No transfers yet</p>
                 <p className="text-sm text-muted-foreground">
-                  Nothing found in the scanned block range for this token.
+                  {source === "subgraph"
+                    ? "No Transfer events indexed for this wallet yet."
+                    : "Nothing found in the scanned block range for this token."}
                 </p>
               </div>
               <Button
@@ -173,6 +184,7 @@ export default function ActivityPage() {
                   chains,
                 )
                 const sign = activity.kind === "send" ? "−" : "+"
+                const when = formatUnixSecondsToDateTime(activity.blockTimestamp)
 
                 return (
                   <li
@@ -192,6 +204,7 @@ export default function ActivityPage() {
                         : activity.kind === "send"
                           ? `to ${shortenAddress(other)}`
                           : `from ${shortenAddress(other)}`}
+                      {when ? ` · ${when}` : null}
                       {" · "}
                       block {activity.blockNumber.toString()}
                       {txUrl ? (

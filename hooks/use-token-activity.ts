@@ -2,6 +2,11 @@
 
 import { useQuery } from "@tanstack/react-query"
 import type { AppToken } from "@/lib/app-token"
+import {
+  type ActivitySource,
+  type TokenActivity,
+} from "@/lib/token-activity"
+import { fetchActivityFromSubgraph, getSubgraphUrl } from "@/lib/subgraph"
 import { AppChainId, getChainClient } from "@/lib/wagmi-config"
 import {
   type Client,
@@ -10,27 +15,14 @@ import {
   parseAbiItem,
   zeroAddress,
   type Address,
-  type Hash,
 } from "viem"
-import { getBlockNumber, getLogs, readContract } from "viem/actions"
+import { getBlock, getBlockNumber, getLogs, readContract } from "viem/actions"
 
-export type ActivityKind = "mint" | "receive" | "send"
+export type { ActivityKind, ActivitySource, TokenActivity } from "@/lib/token-activity"
 
-export type TokenActivity = {
-  id: string
-  kind: ActivityKind
-  tokenLabel: string
-  symbol: string
-  formattedValue: string
-  from: Address
-  to: Address
-  transactionHash: Hash
-  blockNumber: bigint
-  chainId: number
-}
-
-type StoredActivity = Omit<TokenActivity, "blockNumber"> & {
+type StoredActivity = Omit<TokenActivity, "blockNumber" | "blockTimestamp"> & {
   blockNumber: string
+  blockTimestamp: string
 }
 
 type ActivityCache = {
@@ -42,7 +34,7 @@ const TRANSFER_EVENT = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 )
 
-/** First load only: how far back to scan when there is no cache. */
+/** First load only: how far back to scan when there is no cache (RPC fallback). */
 export const ACTIVITY_LOOKBACK_BLOCKS = BigInt(100)
 /** Alchemy Free: max 10-block eth_getLogs range. */
 const LOG_CHUNK_SIZE = BigInt(10)
@@ -54,11 +46,19 @@ function cacheKey(chainId: number, wallet: Address, tokenKey: string) {
 }
 
 function toStored(activity: TokenActivity): StoredActivity {
-  return { ...activity, blockNumber: activity.blockNumber.toString() }
+  return {
+    ...activity,
+    blockNumber: activity.blockNumber.toString(),
+    blockTimestamp: activity.blockTimestamp.toString(),
+  }
 }
 
 function fromStored(activity: StoredActivity): TokenActivity {
-  return { ...activity, blockNumber: BigInt(activity.blockNumber) }
+  return {
+    ...activity,
+    blockNumber: BigInt(activity.blockNumber),
+    blockTimestamp: BigInt(activity.blockTimestamp || "0"),
+  }
 }
 
 function readCache(key: string): ActivityCache | null {
@@ -93,7 +93,7 @@ function classify(
   from: Address,
   to: Address,
   wallet: Address,
-): ActivityKind | null {
+): TokenActivity["kind"] | null {
   const w = wallet.toLowerCase()
   if (to.toLowerCase() === w && from === zeroAddress) return "mint"
   if (from.toLowerCase() === w) return "send"
@@ -103,8 +103,11 @@ function classify(
 
 function sortActivities(activities: TokenActivity[]) {
   return [...activities].sort((a, b) => {
-    if (a.blockNumber === b.blockNumber) return b.id.localeCompare(a.id)
-    return a.blockNumber > b.blockNumber ? -1 : 1
+    if (a.blockTimestamp === b.blockTimestamp) {
+      if (a.blockNumber === b.blockNumber) return b.id.localeCompare(a.id)
+      return a.blockNumber > b.blockNumber ? -1 : 1
+    }
+    return a.blockTimestamp > b.blockTimestamp ? -1 : 1
   })
 }
 
@@ -160,6 +163,7 @@ async function logsToActivities(
   )
   const seen = new Set<string>()
   const metaCache = new Map<string, { decimals: number; symbol: string }>()
+  const timestampByBlock = new Map<bigint, bigint>()
   const activities: TokenActivity[] = []
 
   for (const log of logs) {
@@ -206,6 +210,13 @@ async function logsToActivities(
       metaCache.set(token.address.toLowerCase(), meta)
     }
 
+    let blockTimestamp = timestampByBlock.get(log.blockNumber)
+    if (blockTimestamp === undefined) {
+      const block = await getBlock(client, { blockNumber: log.blockNumber })
+      blockTimestamp = block.timestamp
+      timestampByBlock.set(log.blockNumber, blockTimestamp)
+    }
+
     activities.push({
       id,
       kind,
@@ -216,6 +227,7 @@ async function logsToActivities(
       to,
       transactionHash: log.transactionHash,
       blockNumber: log.blockNumber,
+      blockTimestamp,
       chainId: token.chainId,
     })
   }
@@ -223,7 +235,7 @@ async function logsToActivities(
   return activities
 }
 
-async function fetchTokenActivity(
+async function fetchTokenActivityRpc(
   client: Client,
   wallet: Address,
   tokens: AppToken[],
@@ -239,12 +251,10 @@ async function fetchTokenActivity(
   const latest = await getBlockNumber(client)
   const scannedTo = cached ? BigInt(cached.scannedToBlock) : null
 
-  // Nothing new on chain
   if (scannedTo !== null && scannedTo >= latest) {
     return sortActivities(cachedActivities)
   }
 
-  // Small gap → incremental from cache. Large gap → rescan lookback only (skip catch-up; may miss middle blocks).
   const gapIsSmall = scannedTo != null && latest - scannedTo < ACTIVITY_LOOKBACK_BLOCKS
   const fromBlock = gapIsSmall ? scannedTo + BigInt(1) : lookbackFromBlock(latest)
 
@@ -272,6 +282,22 @@ async function fetchTokenActivity(
   return merged
 }
 
+async function readTokenMeta(client: Client, token: AppToken) {
+  const [decimals, symbol] = await Promise.all([
+    readContract(client, {
+      address: token.address,
+      abi: erc20Abi,
+      functionName: "decimals",
+    }),
+    readContract(client, {
+      address: token.address,
+      abi: erc20Abi,
+      functionName: "symbol",
+    }),
+  ])
+  return { decimals: Number(decimals), symbol: symbol as string }
+}
+
 export function useTokenActivity({
   wallet,
   tokens,
@@ -288,9 +314,11 @@ export function useTokenActivity({
     .map((t) => t.address.toLowerCase())
     .sort()
     .join(",")
+  const subgraphUrl = getSubgraphUrl()
+  const source: ActivitySource = subgraphUrl ? "subgraph" : "rpc"
 
   const storageKey =
-    wallet && chainId && tokenKey
+    !subgraphUrl && wallet && chainId && tokenKey
       ? cacheKey(chainId, wallet, tokenKey)
       : null
 
@@ -300,15 +328,36 @@ export function useTokenActivity({
       : undefined
 
   const query = useQuery({
-    queryKey: ["token-activity", chainId, wallet?.toLowerCase(), tokenKey],
+    queryKey: [
+      "token-activity",
+      source,
+      subgraphUrl,
+      chainId,
+      wallet?.toLowerCase(),
+      tokenKey,
+    ],
     enabled: Boolean(enabled && wallet && chainId && existingTokens.length > 0),
     initialData: cachedActivities,
     initialDataUpdatedAt: 0,
     staleTime: 30_000,
-    queryFn: () => {
+    queryFn: async () => {
       if (!chainId || !wallet) return [] as TokenActivity[]
       const client = getChainClient(chainId)
-      return fetchTokenActivity(
+      const token = existingTokens[0]
+      if (!token) return []
+
+      if (subgraphUrl) {
+        const meta = await readTokenMeta(client, token)
+        return fetchActivityFromSubgraph({
+          url: subgraphUrl,
+          wallet,
+          token,
+          decimals: meta.decimals,
+          symbol: meta.symbol,
+        })
+      }
+
+      return fetchTokenActivityRpc(
         client,
         wallet,
         existingTokens,
@@ -322,6 +371,7 @@ export function useTokenActivity({
 
   return {
     activities,
+    source,
     currentChainTokens: existingTokens,
     isLoading: query.isLoading && activities.length === 0,
     isFetching: query.isFetching,

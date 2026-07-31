@@ -8,3 +8,11 @@ export function cn(...inputs: ClassValue[]) {
 export function isMobile(){
   return /iPhone|iPad|Android/i.test(navigator.userAgent)
 }
+
+export function formatUnixSecondsToDateTime(unixSeconds: bigint) {
+  if (unixSeconds === BigInt(0)) return null
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(Number(unixSeconds) * 1000))
+}
