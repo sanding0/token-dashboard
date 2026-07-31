@@ -46,3 +46,8 @@ contracts/lib/
 contracts/cache/
 contracts/out/
 contracts/broadcast/
+
+# Subgraph build artifacts (also listed in subgraph/.gitignore)
+subgraph/generated/
+subgraph/build/
+subgraph/node_modules/

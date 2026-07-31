@@ -12,7 +12,11 @@
     "abi:sync": "pnpm contracts:build && pnpm abi:export",
     "abi:check": "node scripts/check-abi-staged.mjs",
     "deploy:anvil": "node scripts/deploy-anvil.mjs",
-    "deploy:sepolia": "node scripts/deploy-sepolia.mjs"
+    "deploy:sepolia": "node scripts/deploy-sepolia.mjs",
+    "subgraph:codegen": "pnpm --dir subgraph codegen",
+    "subgraph:build": "pnpm --dir subgraph build",
+    "subgraph:auth": "pnpm --dir subgraph auth",
+    "subgraph:deploy": "pnpm --dir subgraph deploy"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx,mjs}": "eslint --fix",
