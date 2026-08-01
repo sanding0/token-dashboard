@@ -20,6 +20,8 @@ contract MyTokenTest is Test {
         assertEq(token.symbol(), "MT");
         assertEq(token.decimals(), 18);
         assertEq(token.owner(), owner);
+        assertEq(token.FAUCET_AMOUNT(), 100 ether);
+        assertEq(token.FAUCET_COOLDOWN(), 24 hours);
     }
 
     function test_MintByOwner() public {
@@ -30,10 +32,50 @@ contract MyTokenTest is Test {
         assertEq(token.totalSupply(), 1_000 ether);
     }
 
+    function test_MintByOwner_NoCooldown() public {
+        vm.startPrank(owner);
+        token.mint(user, 1 ether);
+        token.mint(user, 1 ether);
+        vm.stopPrank();
+
+        assertEq(token.balanceOf(user), 2 ether);
+        assertEq(token.lastFaucetMintAt(user), 0);
+    }
+
     function test_RevertWhen_NonOwnerMints() public {
         vm.prank(user);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, user));
         token.mint(user, 1 ether);
+    }
+
+    function test_FaucetMintByCaller() public {
+        vm.prank(user);
+        token.faucetMint();
+
+        assertEq(token.balanceOf(user), 100 ether);
+        assertEq(token.lastFaucetMintAt(user), block.timestamp);
+    }
+
+    function test_RevertWhen_FaucetMintWithinCooldown() public {
+        vm.prank(user);
+        token.faucetMint();
+
+        vm.prank(user);
+        vm.expectRevert(abi.encodeWithSelector(MyToken.FaucetCooldownActive.selector, user, 24 hours));
+        token.faucetMint();
+    }
+
+    function test_FaucetMintAfterCooldown() public {
+        vm.prank(user);
+        token.faucetMint();
+
+        vm.warp(block.timestamp + 24 hours);
+
+        vm.prank(user);
+        token.faucetMint();
+
+        assertEq(token.balanceOf(user), 200 ether);
+        assertEq(token.lastFaucetMintAt(user), block.timestamp);
     }
 
     function test_Transfer() public {

@@ -8,38 +8,26 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card"
+import { MyTokenABI } from "@/lib/abis/MyToken"
 import { getExplorerTxUrl, shortenHash } from "@/lib/explorer"
 import {
   getAppTokenAddress,
   getAppTokenChainId,
   getAppTokenLabel,
 } from "@/lib/app-token"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { getMintErrorMessage, getSwitchChainErrorMessage } from "@/lib/wallet-errors"
 import { Gift } from "lucide-react"
-import { useState } from "react"
+import { useEffect, useRef, useSyncExternalStore } from "react"
 import { toast } from "sonner"
-import { type Address, type Hash } from "viem"
-import { useChains, useConnection } from "wagmi"
-
-type FaucetStatus = {
-  enabled: boolean
-  chainId: number
-  contractAddress: Address | null
-  amount: string
-  cooldownSeconds: number
-  retryAfterMs: number
-  canClaim: boolean
-  error?: string
-}
-
-async function fetchFaucetStatus(address?: string): Promise<FaucetStatus> {
-  const qs = address ? `?address=${encodeURIComponent(address)}` : ""
-  const res = await fetch(`/api/faucet${qs}`, { cache: "no-store" })
-  if (!res.ok) {
-    throw new Error("Failed to load faucet status")
-  }
-  return (await res.json()) as FaucetStatus
-}
+import { formatUnits } from "viem"
+import {
+  useChains,
+  useConnection,
+  useReadContract,
+  useSwitchChain,
+  useWaitForTransactionReceipt,
+  useWriteContract,
+} from "wagmi"
 
 function formatCooldown(ms: number): string {
   const totalSec = Math.ceil(ms / 1000)
@@ -50,89 +38,159 @@ function formatCooldown(ms: number): string {
   return `${hours}h`
 }
 
-export function ClaimFaucetCard() {
-  const { address, isConnected } = useConnection()
-  const chains = useChains()
-  const queryClient = useQueryClient()
+function subscribeToClock(onStoreChange: () => void) {
+  const id = window.setInterval(onStoreChange, 1000)
+  return () => window.clearInterval(id)
+}
 
-  const [claiming, setClaiming] = useState(false)
+function getClockSnapshot() {
+  return Math.floor(Date.now() / 1000)
+}
+
+function getServerClockSnapshot() {
+  return 0
+}
+
+function useNowSec() {
+  return useSyncExternalStore(
+    subscribeToClock,
+    getClockSnapshot,
+    getServerClockSnapshot,
+  )
+}
+
+export function ClaimFaucetCard() {
+  const { address, isConnected, chainId: walletChainId } = useConnection()
+  const chains = useChains()
+  const toastedHash = useRef<string | null>(null)
 
   const tokenAddress = getAppTokenAddress()
   const tokenChainId = getAppTokenChainId()
   const tokenLabel = getAppTokenLabel()
+  const wrongChain = isConnected && walletChainId !== tokenChainId
+  const chainName =
+    chains.find((c) => c.id === tokenChainId)?.name ?? `Chain ${tokenChainId}`
 
-  const {
-    data: status,
-    isLoading: loadingStatus,
-    refetch: refreshStatus,
-  } = useQuery({
-    queryKey: ["faucet-status", address?.toLowerCase()],
-    queryFn: () => fetchFaucetStatus(address),
+  const { data: faucetAmount, isLoading: loadingAmount } = useReadContract({
+    address: tokenAddress ?? undefined,
+    abi: MyTokenABI,
+    functionName: "FAUCET_AMOUNT",
+    chainId: tokenChainId,
+    query: { enabled: Boolean(tokenAddress) },
   })
 
-  const handleClaim = async () => {
+  const { data: faucetCooldown, isLoading: loadingCooldown } = useReadContract({
+    address: tokenAddress ?? undefined,
+    abi: MyTokenABI,
+    functionName: "FAUCET_COOLDOWN",
+    chainId: tokenChainId,
+    query: { enabled: Boolean(tokenAddress) },
+  })
+
+  const {
+    data: lastFaucetMintAt,
+    isLoading: loadingLast,
+    refetch: refetchLast,
+  } = useReadContract({
+    address: tokenAddress ?? undefined,
+    abi: MyTokenABI,
+    functionName: "lastFaucetMintAt",
+    args: address ? [address] : undefined,
+    chainId: tokenChainId,
+    query: { enabled: Boolean(tokenAddress && address) },
+  })
+
+  const { mutate: writeContract, data: hash, isPending } = useWriteContract()
+  const { mutateAsync: switchChain, isPending: isSwitching } = useSwitchChain()
+  const { isLoading: isReceiptLoading, isSuccess: isReceiptSuccess } =
+    useWaitForTransactionReceipt({ hash })
+
+  const nowSec = useNowSec()
+  const cooldownSeconds = faucetCooldown != null ? Number(faucetCooldown) : 0
+  const cooldownMs = cooldownSeconds * 1000
+  const lastAt = lastFaucetMintAt != null ? Number(lastFaucetMintAt) : 0
+  const retryAfterMs =
+    lastAt > 0 && cooldownSeconds > 0
+      ? Math.max(0, (lastAt + cooldownSeconds - nowSec) * 1000)
+      : 0
+  const onCooldown = retryAfterMs > 0
+  const amountLabel =
+    faucetAmount != null ? formatUnits(faucetAmount, 18) : null
+
+  useEffect(() => {
+    if (!isReceiptSuccess || !hash || toastedHash.current === hash) return
+    toastedHash.current = hash
+    const url = getExplorerTxUrl(tokenChainId, hash, chains)
+    toast.success(`Claimed ${amountLabel ?? ""} ${tokenLabel}`, {
+      description: shortenHash(hash),
+      action: url
+        ? {
+            label: "View",
+            onClick: () => window.open(url, "_blank", "noopener,noreferrer"),
+          }
+        : undefined,
+    })
+    void refetchLast()
+  }, [
+    isReceiptSuccess,
+    hash,
+    tokenChainId,
+    chains,
+    amountLabel,
+    tokenLabel,
+    refetchLast,
+  ])
+
+  const handleSwitchChain = async () => {
+    try {
+      await switchChain({ chainId: tokenChainId })
+      toast.success(`Switched to ${chainName}`)
+    } catch (error) {
+      const message = getSwitchChainErrorMessage(error)
+      if (message) toast.error(message)
+    }
+  }
+
+  const handleClaim = () => {
     if (!address) {
       toast.error("Connect a wallet first")
       return
     }
-
-    setClaiming(true)
-
-    try {
-      const res = await fetch("/api/faucet", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ address }),
-      })
-      const data = (await res.json()) as {
-        ok?: boolean
-        hash?: Hash
-        amount?: string
-        chainId?: number
-        error?: string
-        retryAfterMs?: number
-      }
-
-      if (!res.ok) {
-        const retry =
-          typeof data.retryAfterMs === "number" && data.retryAfterMs > 0
-            ? ` Retry in ${formatCooldown(data.retryAfterMs)}.`
-            : ""
-        toast.error((data.error ?? "Claim failed") + retry)
-        await refreshStatus()
-        return
-      }
-
-      const hash = data.hash
-      const chainId = data.chainId ?? tokenChainId
-      const url = hash ? getExplorerTxUrl(chainId, hash, chains) : null
-
-      toast.success(`Claimed ${data.amount ?? ""} ${tokenLabel}`, {
-        description: hash ? shortenHash(hash) : undefined,
-        action: url
-          ? {
-              label: "View",
-              onClick: () => window.open(url, "_blank", "noopener,noreferrer"),
-            }
-          : undefined,
-      })
-
-      await queryClient.invalidateQueries()
-      await refreshStatus()
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : "Claim request failed"
-      toast.error(message)
-    } finally {
-      setClaiming(false)
+    if (!tokenAddress) {
+      toast.error("Token address is not configured")
+      return
     }
+    if (wrongChain) {
+      toast.error("Switch to the token chain before claiming")
+      return
+    }
+    if (onCooldown) {
+      toast.error(`On cooldown. Retry in ${formatCooldown(retryAfterMs)}.`)
+      return
+    }
+
+    writeContract(
+      {
+        address: tokenAddress,
+        abi: MyTokenABI,
+        functionName: "faucetMint",
+        chainId: tokenChainId,
+      },
+      {
+        onSuccess: (txHash) => {
+          toast.success("Claim transaction sent", {
+            description: shortenHash(txHash),
+          })
+        },
+        onError: (error) => {
+          const errorMessage = getMintErrorMessage(error)
+          if (errorMessage) toast.error(errorMessage)
+        },
+      },
+    )
   }
 
-  if (loadingStatus && !status) {
-    return null
-  }
-
-  if (!status?.enabled) {
+  if (!tokenAddress) {
     return (
       <Card>
         <CardHeader>
@@ -142,9 +200,8 @@ export function ClaimFaucetCard() {
           </CardTitle>
           <CardDescription>
             Not configured. Set{" "}
-            <code className="text-xs">FAUCET_PRIVATE_KEY</code> (token owner)
-            and <code className="text-xs">NEXT_PUBLIC_TOKEN_ADDRESS</code>{" "}
-            in <code className="text-xs">.env.local</code>, then restart{" "}
+            <code className="text-xs">NEXT_PUBLIC_TOKEN_ADDRESS</code> in{" "}
+            <code className="text-xs">.env.local</code>, then restart{" "}
             <code className="text-xs">pnpm dev</code>.
           </CardDescription>
         </CardHeader>
@@ -152,12 +209,15 @@ export function ClaimFaucetCard() {
     )
   }
 
-  const chainName =
-    chains.find((c) => c.id === status.chainId)?.name ??
-    `Chain ${status.chainId}`
-  const onCooldown = status.retryAfterMs > 0
+  const loadingMeta = loadingAmount || loadingCooldown || loadingLast
+  const claiming = isPending || isReceiptLoading
   const claimDisabled =
-    !isConnected || !address || claiming || onCooldown || !status.canClaim
+    !isConnected ||
+    !address ||
+    wrongChain ||
+    claiming ||
+    onCooldown ||
+    loadingMeta
 
   return (
     <Card>
@@ -167,35 +227,49 @@ export function ClaimFaucetCard() {
           Claim {tokenLabel}
         </CardTitle>
         <CardDescription>
-          Server mints {status.amount} {tokenLabel} to your wallet on {chainName}
-          {tokenAddress ? (
+          Call <code className="text-xs">faucetMint</code> from your wallet on{" "}
+          {chainName}
+          {amountLabel ? (
             <>
               {" "}
-              (
-              <span className="font-mono text-xs">
-                {tokenAddress.slice(0, 6)}…{tokenAddress.slice(-4)}
-              </span>
-              )
+              for {amountLabel} {tokenLabel}
             </>
           ) : null}
-          . Limit: once per {formatCooldown(status.cooldownSeconds * 1000)}.
+          . You pay gas. Limit: once per{" "}
+          {cooldownMs > 0 ? formatCooldown(cooldownMs) : "24h"}.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <p className="text-sm text-muted-foreground">
           {!isConnected
             ? "Connect a wallet to claim."
-            : onCooldown
-              ? `Next claim in ${formatCooldown(status.retryAfterMs)}.`
-              : "Free demo drip — no wallet gas required."}
+            : wrongChain
+              ? `Switch to ${chainName} to claim.`
+              : onCooldown
+                ? `Next claim in ${formatCooldown(retryAfterMs)}.`
+                : "Your wallet signs the mint and pays gas."}
         </p>
-        <Button
-          size="sm"
-          disabled={claimDisabled}
-          onClick={() => handleClaim()}
-        >
-          {claiming ? "Claiming…" : onCooldown ? "On cooldown" : "Claim tokens"}
-        </Button>
+        {wrongChain ? (
+          <Button
+            size="sm"
+            disabled={isSwitching}
+            onClick={() => void handleSwitchChain()}
+          >
+            {isSwitching ? "Switching…" : `Switch to ${chainName}`}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            disabled={claimDisabled}
+            onClick={() => handleClaim()}
+          >
+            {claiming
+              ? "Claiming…"
+              : onCooldown
+                ? "On cooldown"
+                : "Claim tokens"}
+          </Button>
+        )}
       </CardContent>
     </Card>
   )
