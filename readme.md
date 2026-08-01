@@ -10,7 +10,7 @@ Single-ERC20 dashboard for **MyToken**, built with **Next.js**, **wagmi v3**, an
 - Dashboard balances (native + app token)
 - Mint / Transfer flows (wrong-network CTA + tx explorer link)
 - **Activity**: Transfer events for the app token on its chain
-  - Prefer **The Graph** when `NEXT_PUBLIC_SUBGRAPH_URL` is set (see `subgraph/`)
+  - Prefer **The Graph** when `NEXT_PUBLIC_SUBGRAPH_URL` is set and chain + token address match the indexed deployment (see `subgraph/`)
   - Otherwise: short lookback via `eth_getLogs` + `localStorage` incremental cache
 - Shared empty / error / loading states
 - Sepolia JSON-RPC proxy at `/api/rpc/sepolia` (keeps Alchemy/Infura keys server-side)
@@ -41,6 +41,8 @@ Copy `.env.example` → `.env.local` for the Next app. Put deploy keys in `contr
 | `SEPOLIA_RPC_URL` | `.env.local` | Server-only Alchemy/Infura URL for the proxy **and** `pnpm deploy:sepolia` |
 | `NEXT_PUBLIC_APP_URL` | `.env.local` | Optional; proxy same-origin allowlist |
 | `NEXT_PUBLIC_SUBGRAPH_URL` | `.env.local` | Optional; The Graph query URL for Activity |
+| `NEXT_PUBLIC_SUBGRAPH_CHAIN_ID` | `.env.local` | Optional; network the subgraph indexes (default Sepolia). Mismatch → RPC fallback |
+| `NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS` | `.env.local` | Optional; token the subgraph indexes (default: `subgraph/networks.json`). Mismatch → RPC fallback |
 | `SEPOLIA_DEPLOYER_PRIVATE_KEY` | `contracts/.env` | Deployer key for Sepolia |
 | `ETHERSCAN_API_KEY` | `contracts/.env` | Optional; enables forge `--verify` |
 
@@ -121,10 +123,12 @@ pnpm subgraph:build
 pnpm subgraph:deploy <SUBGRAPH_SLUG>
 ```
 
-4. Put the Studio query URL in `.env.local`:
+4. Put the Studio query URL in `.env.local` (only used when chain **and** token address match the indexed deployment):
 
 ```bash
 NEXT_PUBLIC_SUBGRAPH_URL=https://api.studio.thegraph.com/query/<id>/<name>/version/latest
+# NEXT_PUBLIC_SUBGRAPH_CHAIN_ID=11155111
+# NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS=0x...   # must match subgraph/networks.json after redeploy
 ```
 
 `pnpm abi:sync` also refreshes `subgraph/abis/MyToken.json` from the Forge artifact.

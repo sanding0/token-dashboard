@@ -8,10 +8,58 @@ import {
   type Address,
   type Hash,
 } from "viem"
+import { sepolia } from "viem/chains"
 
 export function getSubgraphUrl(): string | null {
   const raw = process.env.NEXT_PUBLIC_SUBGRAPH_URL?.trim()
   return raw || null
+}
+
+/** Network the subgraph indexes. Defaults to Sepolia (see `subgraph/`). */
+export function getSubgraphChainId(): number {
+  const raw = process.env.NEXT_PUBLIC_SUBGRAPH_CHAIN_ID?.trim()
+  if (raw) {
+    const n = Number(raw)
+    if (Number.isInteger(n) && n > 0) return n
+  }
+  return sepolia.id
+}
+
+/** Bundled Sepolia deploy from `subgraph/networks.json`. */
+const BUNDLED_SUBGRAPH_TOKEN_ADDRESS = getAddress(
+  "0xd0472549f9e533a1e9fff68f47ebbd36e3a1413b",
+)
+
+/**
+ * Token address the subgraph indexes.
+ * Override with NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS; default matches
+ * `subgraph/networks.json` (Sepolia MyToken).
+ */
+export function getSubgraphTokenAddress(): Address | null {
+  const raw = process.env.NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS?.trim()
+  if (raw) {
+    if (!isAddress(raw)) return null
+    return getAddress(raw)
+  }
+  return BUNDLED_SUBGRAPH_TOKEN_ADDRESS
+}
+
+/**
+ * Subgraph URL only when chain and token address both match what the
+ * indexer is deployed for — avoids labeling another contract’s transfers
+ * with the app token’s metadata.
+ */
+export function getSubgraphUrlForToken(
+  chainId: number,
+  tokenAddress: Address,
+): string | null {
+  const url = getSubgraphUrl()
+  if (!url) return null
+  if (chainId !== getSubgraphChainId()) return null
+  const indexed = getSubgraphTokenAddress()
+  if (!indexed) return null
+  if (indexed.toLowerCase() !== tokenAddress.toLowerCase()) return null
+  return url
 }
 
 type SubgraphTransfer = {

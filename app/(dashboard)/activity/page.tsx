@@ -104,7 +104,7 @@ export default function ActivityPage() {
   const activityDescription =
     source === "subgraph"
       ? `Transfer events for ${token.label}, indexed via The Graph.`
-      : `Transfer events for ${token.label}. First load scans ~${ACTIVITY_LOOKBACK_BLOCKS.toLocaleString()} blocks via RPC; later loads only fetch new blocks (cached in localStorage). Set NEXT_PUBLIC_SUBGRAPH_URL to use The Graph.`
+      : `Transfer events for ${token.label}. First load scans ~${ACTIVITY_LOOKBACK_BLOCKS.toLocaleString()} blocks via RPC; later loads only fetch new blocks (cached in localStorage). Set NEXT_PUBLIC_SUBGRAPH_URL with matching chain/token to use The Graph.`
 
   return (
     <PageShell>

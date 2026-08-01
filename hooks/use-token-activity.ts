@@ -6,7 +6,10 @@ import {
   type ActivitySource,
   type TokenActivity,
 } from "@/lib/token-activity"
-import { fetchActivityFromSubgraph, getSubgraphUrl } from "@/lib/subgraph"
+import {
+  fetchActivityFromSubgraph,
+  getSubgraphUrlForToken,
+} from "@/lib/subgraph"
 import { AppChainId, getChainClient } from "@/lib/wagmi-config"
 import {
   type Client,
@@ -314,7 +317,11 @@ export function useTokenActivity({
     .map((t) => t.address.toLowerCase())
     .sort()
     .join(",")
-  const subgraphUrl = getSubgraphUrl()
+  const appToken = existingTokens[0]
+  const subgraphUrl =
+    chainId != null && appToken != null
+      ? getSubgraphUrlForToken(chainId, appToken.address)
+      : null
   const source: ActivitySource = subgraphUrl ? "subgraph" : "rpc"
 
   const storageKey =
