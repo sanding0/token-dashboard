@@ -14,7 +14,7 @@ Single-ERC20 dashboard for **MyToken**, built with **Next.js**, **wagmi v3**, an
   - Otherwise: short lookback via `eth_getLogs` + `localStorage` incremental cache
 - Shared empty / error / loading states
 - Sepolia JSON-RPC proxy at `/api/rpc/sepolia` (keeps Alchemy/Infura keys server-side)
-- **Demo faucet** at `/api/faucet`: server mints MyToken to the connected wallet (rate-limited)
+- **Demo faucet**: users call on-chain `faucetMint()` from their wallet (they pay gas; 24h cooldown)
 - Foundry contract + ABI sync / deploy scripts
 - **Subgraph** in `subgraph/` — indexes MyToken `Transfer` for Activity
 
@@ -40,8 +40,6 @@ Copy `.env.example` → `.env.local` for the Next app. Put deploy keys in `contr
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | `.env.local` | Browser RPC; keep as `/api/rpc/sepolia` (proxy path, no key) |
 | `SEPOLIA_RPC_URL` | `.env.local` | Server-only Alchemy/Infura URL for the proxy **and** `pnpm deploy:sepolia` |
 | `NEXT_PUBLIC_APP_URL` | `.env.local` | Optional; proxy same-origin allowlist |
-| `FAUCET_PRIVATE_KEY` | `.env.local` | Server-only; must be token **owner** (pays mint gas) |
-| `FAUCET_AMOUNT` / `FAUCET_COOLDOWN_SECONDS` | `.env.local` | Optional drip size / cooldown |
 | `NEXT_PUBLIC_SUBGRAPH_URL` | `.env.local` | Optional; The Graph query URL for Activity |
 | `SEPOLIA_DEPLOYER_PRIVATE_KEY` | `contracts/.env` | Deployer key for Sepolia |
 | `ETHERSCAN_API_KEY` | `contracts/.env` | Optional; enables forge `--verify` |
@@ -96,17 +94,16 @@ NEXT_PUBLIC_TOKEN_ADDRESS=0xYourToken
 NEXT_PUBLIC_TOKEN_CHAIN_ID=11155111
 ```
 
-### Demo faucet (server mint)
+### Demo faucet (user-paid gas)
 
 ```bash
 NEXT_PUBLIC_TOKEN_ADDRESS=0xYourToken
 NEXT_PUBLIC_TOKEN_CHAIN_ID=11155111
-FAUCET_PRIVATE_KEY=0x...   # same as deployer / token owner; needs ETH for gas
 ```
 
-Restart `pnpm dev`. On **Dashboard**, connect a wallet and click **Claim tokens**. The API mints via `owner.mint` (visitor pays no gas). Cooldown is in-memory (resets if the server restarts).
+Restart `pnpm dev`. On **Dashboard**, connect a wallet and click **Claim tokens**. The wallet calls `faucetMint()` (fixed **100 MT**, **24h** per-address cooldown on-chain). The user pays gas; no server key is required.
 
-For local Anvil, use `NEXT_PUBLIC_TOKEN_CHAIN_ID=31337` and Anvil account #0 as `FAUCET_PRIVATE_KEY`.
+For local Anvil, use `NEXT_PUBLIC_TOKEN_CHAIN_ID=31337` and fund the claiming wallet with ETH for gas.
 
 ## Subgraph (The Graph)
 
