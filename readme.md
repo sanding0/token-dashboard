@@ -42,7 +42,8 @@ Copy `.env.example` → `.env.local` for the Next app. Put deploy keys in `contr
 | `NEXT_PUBLIC_APP_URL` | `.env.local` | Optional; proxy same-origin allowlist |
 | `NEXT_PUBLIC_SUBGRAPH_URL` | `.env.local` | Optional; The Graph query URL for Activity |
 | `NEXT_PUBLIC_SUBGRAPH_CHAIN_ID` | `.env.local` | Optional; network the subgraph indexes (default Sepolia). Mismatch → RPC fallback |
-| `NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS` | `.env.local` | Optional; token the subgraph indexes (default: `subgraph/networks.json`). Mismatch → RPC fallback |
+| `NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS` | `.env.local` | Optional; defaults to `NEXT_PUBLIC_TOKEN_ADDRESS` |
+| `SUBGRAPH_START_BLOCK` | `.env.local` | Optional; else read from forge `run-latest.json` when syncing `networks.json` |
 | `SEPOLIA_DEPLOYER_PRIVATE_KEY` | `contracts/.env` | Deployer key for Sepolia |
 | `ETHERSCAN_API_KEY` | `contracts/.env` | Optional; enables forge `--verify` |
 
@@ -112,7 +113,7 @@ For local Anvil, use `NEXT_PUBLIC_TOKEN_CHAIN_ID=31337` and fund the claiming wa
 Indexes MyToken `Transfer` events for the Activity page. Local Anvil still uses the RPC fallback.
 
 1. Create a subgraph in [Subgraph Studio](https://thegraph.com/studio/) (Sepolia).
-2. Copy `subgraph/networks.example.json` → edit `subgraph/networks.json` with your token address and deploy `startBlock`.
+2. Ensure `.env.local` has `NEXT_PUBLIC_TOKEN_ADDRESS` (and optionally `SUBGRAPH_START_BLOCK`). `pnpm subgraph:sync` generates `subgraph/networks.json` from env + forge broadcast.
 3. Install + codegen + deploy:
 
 ```bash
@@ -128,7 +129,8 @@ pnpm subgraph:deploy <SUBGRAPH_SLUG>
 ```bash
 NEXT_PUBLIC_SUBGRAPH_URL=https://api.studio.thegraph.com/query/<id>/<name>/version/latest
 # NEXT_PUBLIC_SUBGRAPH_CHAIN_ID=11155111
-# NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS=0x...   # must match subgraph/networks.json after redeploy
+# NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS=0x...   # optional; defaults to NEXT_PUBLIC_TOKEN_ADDRESS
+# SUBGRAPH_START_BLOCK=11429525             # optional; else read from forge broadcast
 ```
 
 `pnpm abi:sync` also refreshes `subgraph/abis/MyToken.json` from the Forge artifact.
@@ -142,6 +144,7 @@ NEXT_PUBLIC_SUBGRAPH_URL=https://api.studio.thegraph.com/query/<id>/<name>/versi
 | `pnpm abi:sync` | Build + export ABI to `lib/abis` (+ `subgraph/abis`) |
 | `pnpm deploy:anvil` | Deploy MyToken to local Anvil |
 | `pnpm deploy:sepolia` | Deploy MyToken to Sepolia (optional verify) |
-| `pnpm subgraph:codegen` | Generate AssemblyScript types |
-| `pnpm subgraph:build` | Compile subgraph |
-| `pnpm subgraph:deploy` | Deploy to Subgraph Studio (`pnpm subgraph:deploy <slug>`) |
+| `pnpm subgraph:sync` | Write `subgraph/networks.json` from env / forge broadcast |
+| `pnpm subgraph:codegen` | Sync networks + generate AssemblyScript types |
+| `pnpm subgraph:build` | Sync networks + compile subgraph |
+| `pnpm subgraph:deploy` | Sync networks + deploy to Subgraph Studio (`pnpm subgraph:deploy <slug>`) |

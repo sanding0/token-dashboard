@@ -25,23 +25,18 @@ export function getSubgraphChainId(): number {
   return sepolia.id
 }
 
-/** Bundled Sepolia deploy from `subgraph/networks.json`. */
-const BUNDLED_SUBGRAPH_TOKEN_ADDRESS = getAddress(
-  "0xd0472549f9e533a1e9fff68f47ebbd36e3a1413b",
-)
-
 /**
  * Token address the subgraph indexes.
- * Override with NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS; default matches
- * `subgraph/networks.json` (Sepolia MyToken).
+ * Prefer NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS; otherwise the app token address
+ * (same source `pnpm subgraph:sync` writes into `subgraph/networks.json`).
  */
 export function getSubgraphTokenAddress(): Address | null {
-  const raw = process.env.NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS?.trim()
-  if (raw) {
-    if (!isAddress(raw)) return null
-    return getAddress(raw)
-  }
-  return BUNDLED_SUBGRAPH_TOKEN_ADDRESS
+  const raw =
+    process.env.NEXT_PUBLIC_SUBGRAPH_TOKEN_ADDRESS?.trim() ||
+    process.env.NEXT_PUBLIC_TOKEN_ADDRESS?.trim() ||
+    process.env.NEXT_PUBLIC_DEMO_CONTRACT_ADDRESS?.trim()
+  if (!raw || !isAddress(raw)) return null
+  return getAddress(raw)
 }
 
 /**

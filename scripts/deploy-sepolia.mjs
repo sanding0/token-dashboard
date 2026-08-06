@@ -77,3 +77,23 @@ console.log("\nAll scripts deployed to Sepolia.")
 console.log(
   "Set NEXT_PUBLIC_TOKEN_ADDRESS to the logged address and NEXT_PUBLIC_TOKEN_CHAIN_ID=11155111 in .env.local.",
 )
+
+const sync = spawnSync(
+  "node",
+  ["scripts/sync-subgraph-networks.mjs", "--from-broadcast"],
+  {
+    cwd: root,
+    stdio: "inherit",
+    shell: true,
+    env: process.env,
+  },
+)
+if (sync.status !== 0) {
+  console.warn(
+    "Could not auto-sync subgraph/networks.json (set NEXT_PUBLIC_TOKEN_ADDRESS / SUBGRAPH_START_BLOCK, then pnpm subgraph:sync).",
+  )
+} else {
+  console.log(
+    "Synced subgraph/networks.json from forge broadcast. Update NEXT_PUBLIC_TOKEN_ADDRESS in .env.local to match, then pnpm subgraph:deploy.",
+  )
+}

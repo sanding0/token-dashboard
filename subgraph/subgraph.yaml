@@ -9,8 +9,8 @@ dataSources:
     network: sepolia
     source:
       abi: MyToken
-      address: "0xd0472549f9e533a1e9fff68f47ebbd36e3a1413b"
-      startBlock: 11326974
+      address: "0x95D93F0ae67df6a9b7225B1Bf4473a7dE67a6e50"
+      startBlock: 11429525
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.9

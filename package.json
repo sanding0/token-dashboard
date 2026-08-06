@@ -13,10 +13,11 @@
     "abi:check": "node scripts/check-abi-staged.mjs",
     "deploy:anvil": "node scripts/deploy-anvil.mjs",
     "deploy:sepolia": "node scripts/deploy-sepolia.mjs",
-    "subgraph:codegen": "pnpm --dir subgraph codegen",
-    "subgraph:build": "pnpm --dir subgraph build",
+    "subgraph:sync": "node scripts/sync-subgraph-networks.mjs",
+    "subgraph:codegen": "pnpm subgraph:sync && pnpm --dir subgraph codegen",
+    "subgraph:build": "pnpm subgraph:sync && pnpm --dir subgraph build",
     "subgraph:auth": "pnpm --dir subgraph auth",
-    "subgraph:deploy": "pnpm --dir subgraph deploy"
+    "subgraph:deploy": "pnpm subgraph:sync && pnpm --dir subgraph deploy"
   },
   "lint-staged": {
     "*.{js,jsx,ts,tsx,mjs}": "eslint --fix",
